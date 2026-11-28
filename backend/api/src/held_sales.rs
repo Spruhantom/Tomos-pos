@@ -293,6 +293,61 @@ pub async fn list_held_sales(
     Ok(Json(result))
 }
 
+
+pub async fn update_held_sale(
+    State(state): State<AuthState>,
+    Extension(context): Extension<AuthContext>,
+    Path(held_sale_id): Path<uuid::Uuid>,
+    Json(request): Json<SaveHeldSaleRequest>,
+) -> Result<Json<HeldSale>, StatusCode> {
+    validate_title(&request.title)?;
+    let mut tx = auth::begin_tenant_transaction(&state, &context).await.map_err(|error| {
+        tracing::error!(%error, "held sale update transaction could not start");
+        StatusCode::INTERNAL_SERVER_ERROR
+    })?;
+    let existing: Option<uuid::Uuid> = sqlx::query_scalar(
+        "SELECT id FROM pos_held_sales WHERE id = $1 FOR UPDATE",
+    ).bind(held_sale_id).fetch_optional(&mut *tx).await.map_err(|error| {
+        tracing::error!(%error, "held sale update lookup failed");
+        StatusCode::INTERNAL_SERVER_ERROR
+    })?;
+    let id = existing.ok_or(StatusCode::NOT_FOUND)?;
+    let (currency, net, tax, gross, lines) = load_lines(&mut tx, &request.lines).await?;
+    sqlx::query(
+        "UPDATE pos_held_sales SET title = $2, currency = $3, net_minor = $4, tax_minor = $5, \
+         amount_minor = $6, updated_by = $7, updated_at = now() WHERE id = $1",
+    ).bind(id).bind(request.title.trim()).bind(&currency).bind(net).bind(tax)
+        .bind(gross).bind(context.user_id).execute(&mut *tx).await.map_err(|error| {
+            tracing::error!(%error, held_sale_id = %id, "held sale header update failed");
+            StatusCode::INTERNAL_SERVER_ERROR
+        })?;
+    sqlx::query("DELETE FROM pos_held_sale_lines WHERE held_sale_id = $1")
+        .bind(id).execute(&mut *tx).await.map_err(|error| {
+            tracing::error!(%error, held_sale_id = %id, "old held sale lines could not be replaced");
+            StatusCode::INTERNAL_SERVER_ERROR
+        })?;
+    insert_lines(&mut tx, context.tenant_id, id, &lines).await?;
+    audit::record_event(
+        &mut tx, &context, AuditEventType::HeldSaleSaved, AuditEntityType::HeldSale,
+        Some(id), serde_json::json!({
+            "title": request.title.trim(), "amount_minor": gross,
+            "currency": currency, "line_count": lines.len(), "updated": true,
+        }),
+    ).await.map_err(|error| {
+        tracing::error!(%error, held_sale_id = %id, "held sale update audit event failed");
+        StatusCode::INTERNAL_SERVER_ERROR
+    })?;
+    let updated_at: chrono::DateTime<chrono::Utc> = sqlx::query_scalar(
+        "SELECT updated_at FROM pos_held_sales WHERE id = $1",
+    ).bind(id).fetch_one(&mut *tx).await.map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    tx.commit().await.map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    Ok(Json(HeldSale {
+        id: id.to_string(), title: request.title.trim().to_string(), currency,
+        net_minor: net, tax_minor: tax, amount_minor: gross,
+        line_count: lines.len(), updated_at, lines,
+    }))
+}
+
 pub async fn get_held_sale(
     State(state): State<AuthState>,
     Extension(context): Extension<AuthContext>,
