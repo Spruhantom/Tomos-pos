@@ -282,6 +282,7 @@ export default function Home() {
     }
     setBasket([]);
     setTendered("");
+    setResumedHeldSaleId("");
   }
 
   async function login(event: FormEvent<HTMLFormElement>) {
