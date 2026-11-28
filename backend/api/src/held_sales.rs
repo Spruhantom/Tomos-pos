@@ -421,7 +421,9 @@ pub async fn update_held_sale(
             .fetch_one(&mut *tx)
             .await
             .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-    tx.commit().await.map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    tx.commit()
+        .await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
     Ok(Json(HeldSale {
         id: id.to_string(),
         title: request.title.trim().to_string(),
@@ -440,7 +442,9 @@ pub async fn get_held_sale(
     Extension(context): Extension<AuthContext>,
     Path(held_sale_id): Path<uuid::Uuid>,
 ) -> Result<Json<HeldSale>, StatusCode> {
-    let mut tx = auth::begin_tenant_transaction(&state, &context).await.map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    let mut tx = auth::begin_tenant_transaction(&state, &context)
+        .await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
     let row = sqlx::query_as::<_, HeldSaleRow>(
         "SELECT id, title, currency, net_minor, tax_minor, amount_minor, updated_at \
          FROM pos_held_sales WHERE id = $1",
@@ -454,7 +458,9 @@ pub async fn get_held_sale(
     })?
     .ok_or(StatusCode::NOT_FOUND)?;
     let lines = read_lines(&mut tx, context.tenant_id, row.id).await?;
-    tx.commit().await.map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    tx.commit()
+        .await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
     Ok(Json(HeldSale {
         id: row.id.to_string(),
         title: row.title,
@@ -473,7 +479,9 @@ pub async fn delete_held_sale(
     Extension(context): Extension<AuthContext>,
     Path(held_sale_id): Path<uuid::Uuid>,
 ) -> Result<StatusCode, StatusCode> {
-    let mut tx = auth::begin_tenant_transaction(&state, &context).await.map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    let mut tx = auth::begin_tenant_transaction(&state, &context)
+        .await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
     let title: String =
         sqlx::query_scalar("SELECT title FROM pos_held_sales WHERE id = $1 FOR UPDATE")
             .bind(held_sale_id)
@@ -505,6 +513,8 @@ pub async fn delete_held_sale(
         tracing::error!(%error, held_sale_id = %held_sale_id, "held sale deletion audit event failed");
         StatusCode::INTERNAL_SERVER_ERROR
     })?;
-    tx.commit().await.map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    tx.commit()
+        .await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
     Ok(StatusCode::NO_CONTENT)
 }
