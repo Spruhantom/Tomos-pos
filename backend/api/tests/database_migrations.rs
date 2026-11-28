@@ -332,6 +332,15 @@ async fn row_level_security_hides_other_tenants_from_runtime_role() {
         .fetch_one(&mut *tx)
         .await
         .expect("cash payment query without tenant context should succeed");
+    let held_without_context: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM pos_held_sales")
+        .fetch_one(&mut *tx)
+        .await
+        .expect("held sale query without tenant context should succeed");
+    let held_lines_without_context: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM pos_held_sale_lines")
+            .fetch_one(&mut *tx)
+            .await
+            .expect("held sale line query without tenant context should succeed");
     assert_eq!(
         sales_without_context, 0,
         "no tenant context must hide sales"
