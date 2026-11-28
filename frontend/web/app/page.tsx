@@ -38,7 +38,9 @@ export default function Home() {
   const [roles, setRoles] = useState<Role[]>([]);
   const [permissions, setPermissions] = useState<Permission[]>([]);
   const [section, setSection] = useState<Section>("overview");
-  const [products, setProducts] = useState<Product[]>([]);\n  const [heldSales, setHeldSales] = useState<HeldSale[]>([]);\n  const [heldSaleTitle, setHeldSaleTitle] = useState("");
+  const [products, setProducts] = useState<Product[]>([]);
+  const [heldSales, setHeldSales] = useState<HeldSale[]>([]);
+  const [heldSaleTitle, setHeldSaleTitle] = useState("");
   const [resumedHeldSaleId, setResumedHeldSaleId] = useState("");
   const [basket, setBasket] = useState<BasketLine[]>([]);
   const [productSearch, setProductSearch] = useState("");
