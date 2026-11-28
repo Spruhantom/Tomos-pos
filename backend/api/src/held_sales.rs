@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 use sqlx::FromRow;
 
 use crate::{
+    audit::{self, AuditEntityType, AuditEventType},
     auth::{self, AuthContext, AuthState},
     basket::{calculate_amounts, BasketLineRequest},
 };
@@ -240,6 +241,22 @@ pub async fn save_held_sale(
         StatusCode::INTERNAL_SERVER_ERROR
     })?;
     insert_lines(&mut tx, context.tenant_id, id, &lines).await?;
+    audit::record_event(
+        &mut tx,
+        &context,
+        AuditEventType::HeldSaleSaved,
+        AuditEntityType::HeldSale,
+        Some(id),
+        serde_json::json!({
+            "title": request.title.trim(),
+            "amount_minor": gross,
+            "currency": currency,
+            "line_count": lines.len(),
+        }),
+    ).await.map_err(|error| {
+        tracing::error!(%error, held_sale_id = %id, "held sale audit event failed");
+        StatusCode::INTERNAL_SERVER_ERROR
+    })?;
     tx.commit().await.map_err(|error| {
         tracing::error!(%error, "held sale save commit failed");
         StatusCode::INTERNAL_SERVER_ERROR
@@ -304,12 +321,28 @@ pub async fn delete_held_sale(
     Path(held_sale_id): Path<uuid::Uuid>,
 ) -> Result<StatusCode, StatusCode> {
     let mut tx = auth::begin_tenant_transaction(&state, &context).await.map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-    let result = sqlx::query("DELETE FROM pos_held_sales WHERE id = $1")
+    let title: String = sqlx::query_scalar(
+        "SELECT title FROM pos_held_sales WHERE id = $1 FOR UPDATE",
+    ).bind(held_sale_id).fetch_optional(&mut *tx).await.map_err(|error| {
+        tracing::error!(%error, "held sale lookup before deletion failed");
+        StatusCode::INTERNAL_SERVER_ERROR
+    })?.ok_or(StatusCode::NOT_FOUND)?;
+    sqlx::query("DELETE FROM pos_held_sales WHERE id = $1")
         .bind(held_sale_id).execute(&mut *tx).await.map_err(|error| {
             tracing::error!(%error, "held sale deletion failed");
             StatusCode::INTERNAL_SERVER_ERROR
         })?;
-    if result.rows_affected() == 0 { return Err(StatusCode::NOT_FOUND); }
+    audit::record_event(
+        &mut tx,
+        &context,
+        AuditEventType::HeldSaleDeleted,
+        AuditEntityType::HeldSale,
+        Some(held_sale_id),
+        serde_json::json!({ "title": title }),
+    ).await.map_err(|error| {
+        tracing::error!(%error, held_sale_id = %held_sale_id, "held sale deletion audit event failed");
+        StatusCode::INTERNAL_SERVER_ERROR
+    })?;
     tx.commit().await.map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
     Ok(StatusCode::NO_CONTENT)
 }
