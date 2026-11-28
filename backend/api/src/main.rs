@@ -332,6 +332,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .route(
             "/api/v1/held-sales/{held_sale_id}",
             get(held_sales::get_held_sale)
+                .put(held_sales::update_held_sale)
                 .delete(held_sales::delete_held_sale)
                 .route_layer(from_fn_with_state(
                     auth::PermissionState {
