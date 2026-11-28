@@ -352,8 +352,14 @@ async fn row_level_security_hides_other_tenants_from_runtime_role() {
         cash_without_context, 0,
         "no tenant context must hide cash payments"
     );
-    assert_eq!(held_without_context, 0, "no tenant context must hide held sales");
-    assert_eq!(held_lines_without_context, 0, "no tenant context must hide held sale lines");
+    assert_eq!(
+        held_without_context, 0,
+        "no tenant context must hide held sales"
+    );
+    assert_eq!(
+        held_lines_without_context, 0,
+        "no tenant context must hide held sale lines"
+    );
 
     let without_context: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM businesses")
         .fetch_one(&mut *tx)
@@ -391,9 +397,13 @@ async fn row_level_security_hides_other_tenants_from_runtime_role() {
         .await
         .expect("tenant-scoped cash payment query should succeed");
     let visible_held: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM pos_held_sales")
-        .fetch_one(&mut *tx).await.expect("tenant-scoped held sale query should succeed");
+        .fetch_one(&mut *tx)
+        .await
+        .expect("tenant-scoped held sale query should succeed");
     let visible_held_lines: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM pos_held_sale_lines")
-        .fetch_one(&mut *tx).await.expect("tenant-scoped held sale line query should succeed");
+        .fetch_one(&mut *tx)
+        .await
+        .expect("tenant-scoped held sale line query should succeed");
     assert_eq!(visible_sales, 1, "tenant A must see only its own sale");
     assert_eq!(
         visible_attempts, 1,
@@ -412,7 +422,10 @@ async fn row_level_security_hides_other_tenants_from_runtime_role() {
         "tenant A must see only its own cash payment"
     );
     assert_eq!(visible_held, 1, "tenant A must see only its own held sale");
-    assert_eq!(visible_held_lines, 1, "tenant A must see only its own held sale line");
+    assert_eq!(
+        visible_held_lines, 1,
+        "tenant A must see only its own held sale line"
+    );
 
     let visible: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM businesses")
         .fetch_one(&mut *tx)
