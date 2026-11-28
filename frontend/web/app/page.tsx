@@ -39,6 +39,7 @@ export default function Home() {
   const [permissions, setPermissions] = useState<Permission[]>([]);
   const [section, setSection] = useState<Section>("overview");
   const [products, setProducts] = useState<Product[]>([]);\n  const [heldSales, setHeldSales] = useState<HeldSale[]>([]);\n  const [heldSaleTitle, setHeldSaleTitle] = useState("");
+  const [resumedHeldSaleId, setResumedHeldSaleId] = useState("");
   const [basket, setBasket] = useState<BasketLine[]>([]);
   const [productSearch, setProductSearch] = useState("");
   const [tendered, setTendered] = useState("");
@@ -183,11 +184,11 @@ export default function Home() {
     if (!tenantId || !basket.length || checkoutSaleId || busy) return;
     setBusy(true); setError("");
     try {
-      await api<HeldSale>("held-sales", {
-        method: "POST", tenantId,
+      await api<HeldSale>(resumedHeldSaleId ? "held-sales/" + resumedHeldSaleId : "held-sales", {
+        method: resumedHeldSaleId ? "PUT" : "POST", tenantId,
         body: { title: heldSaleTitle.trim(), lines: basket.map((line) => ({ product_id: line.product.id, quantity: line.quantity })) },
       });
-      setBasket([]); setTendered(""); setHeldSaleTitle("");
+      setBasket([]); setTendered(""); setHeldSaleTitle(""); setResumedHeldSaleId("");
       await loadHeldSales();
       setNotice("Basket saved. It is held separately from completed sales.");
     } catch (reason) { setError(errorText(reason)); }
@@ -199,6 +200,7 @@ export default function Home() {
       setError("Clear or complete the current basket before resuming a held sale.");
       return;
     }
+    setResumedHeldSaleId(held.id);
     setBasket(held.lines.map((line) => ({
       product: {
         id: line.product_id, name: line.name, sku: line.sku,
@@ -251,6 +253,15 @@ export default function Home() {
       });
       setReceipt(paid);
       setReceiptLines(saleLinesForReceipt);
+      if (resumedHeldSaleId) {
+        try {
+          await api("held-sales/" + resumedHeldSaleId, { method: "DELETE", tenantId });
+          await loadHeldSales();
+        } catch {
+          setNotice("Payment recorded. The held basket could not be removed automatically; delete it from Saved for later.");
+        }
+      }
+      setResumedHeldSaleId("");
       setBasket([]);
       setPendingSaleLines([]);
       setTendered("");
