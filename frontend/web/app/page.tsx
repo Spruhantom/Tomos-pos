@@ -410,6 +410,15 @@ export default function Home() {
 
         {section === "pos" && <div className="pos-layout">
           <section className="panel">
+            <div className="pos-heading"><div><p className="eyebrow">HELD BASKETS</p><h3>Saved for later</h3></div><button className="quiet" onClick={() => void loadHeldSales()} disabled={busy}>Refresh</button></div>
+            {heldSales.length === 0 ? <p className="muted">No held baskets yet. Save an unfinished basket to resume it later.</p> : heldSales.map((held) =>
+              <div className="list-row" key={held.id}>
+                <span><b>{held.title || "Untitled held sale"}</b><small>{held.line_count} lines · {new Date(held.updated_at).toLocaleString("en-GB")} · {formatMoney(held.amount_minor, held.currency)}</small></span>
+                <span className="actions"><button className="secondary" onClick={() => resumeHeldSale(held)} disabled={busy || !!basket.length || !!checkoutSaleId}>Resume</button><button className="quiet danger" onClick={() => void deleteHeldSale(held.id)} disabled={busy}>Delete</button></span>
+              </div>
+            )}
+          </section>
+          <section className="panel">
             <div className="pos-heading"><div><p className="eyebrow">PRODUCT CATALOGUE</p><h3>Choose items</h3></div><button className="quiet" onClick={() => void loadProducts()} disabled={busy}>Refresh</button></div>
             <Input label="Search products" value={productSearch} onChange={setProductSearch} />
             <div className="product-grid">
