@@ -3,6 +3,7 @@ mod auth;
 mod basket;
 mod cash;
 mod catalogue;
+mod held_sales;
 mod sales;
 pub(crate) mod sumup;
 
@@ -310,6 +311,32 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                     auth::PermissionState {
                         auth: auth_state.clone(),
                         permission_key: "catalogue.read",
+                    },
+                    auth::require_permission,
+                ))
+                .route_layer(from_fn_with_state(auth_state.clone(), auth::require_tenant)),
+        )
+        .route(
+            "/api/v1/held-sales",
+            get(held_sales::list_held_sales)
+                .post(held_sales::save_held_sale)
+                .route_layer(from_fn_with_state(
+                    auth::PermissionState {
+                        auth: auth_state.clone(),
+                        permission_key: "sales.manage",
+                    },
+                    auth::require_permission,
+                ))
+                .route_layer(from_fn_with_state(auth_state.clone(), auth::require_tenant)),
+        )
+        .route(
+            "/api/v1/held-sales/{held_sale_id}",
+            get(held_sales::get_held_sale)
+                .delete(held_sales::delete_held_sale)
+                .route_layer(from_fn_with_state(
+                    auth::PermissionState {
+                        auth: auth_state.clone(),
+                        permission_key: "sales.manage",
                     },
                     auth::require_permission,
                 ))
