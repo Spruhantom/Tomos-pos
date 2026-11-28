@@ -74,12 +74,12 @@
 - [x] VAT-inclusive line calculations using integer minor units and half-up tax rounding.
 - [x] Editable till basket with quantity changes, item removal and clear-before-checkout.
 - [x] Till checkout interface for cash collection.
-- [ ] Server-persisted held sales and resume workflow.
+- [x] Tenant-scoped held sale persistence API with server-calculated totals, product snapshots, list/resume retrieval and delete workflow; till save/resume controls.
 - [ ] Jurisdiction-specific tax rules and inclusive/exclusive pricing.
 - [x] Atomic cash tender collection with server-calculated change, immutable payment record, tenant RLS and audit event.
 - [x] Printable receipt view for completed cash sales.
 - [ ] Till sessions, opening floats, paid-in/paid-out cash movements and shift reconciliation.
-- Refunds, reversals and held sales.
+- Refunds and reversals.
 
 ## M6 — Payment adapters
 - [x] Cash payment state and immutable tender records with change calculation.
