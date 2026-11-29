@@ -15,9 +15,6 @@ type Section = "overview" | "pos" | "business" | "staff" | "roles";
 type Product = { id: string; sku: string | null; name: string; unit_price_minor: number; currency: string; tax_rate_bps: number; is_active: boolean };
 type BasketLine = { product: Product; quantity: number };
 type CashReceipt = { sale_id: string; payment_id: string; amount_minor: number; tendered_minor: number; change_minor: number; currency: string; status: string };
-type SumUpReaderConfig = { enabled: boolean; reader_id: string | null };
-type SumUpPaymentStatus = { sale_id: string; sale_status: string; payment_attempt_id: string; payment_status: string };
-type CardReceipt = { sale_id: string; amount_minor: number; currency: string };
 type HeldSale = { id: string; title: string; currency: string; net_minor: number; tax_minor: number; amount_minor: number; line_count: number; updated_at: string; lines: Array<{ product_id: string; name: string; sku: string | null; quantity: number; unit_price_minor: number; tax_rate_bps: number; net_minor: number; tax_minor: number; gross_minor: number }> };
 
 function errorText(reason: unknown) {
@@ -42,7 +39,7 @@ export default function Home() {
   const [permissions, setPermissions] = useState<Permission[]>([]);
   const [section, setSection] = useState<Section>("overview");
   const [products, setProducts] = useState<Product[]>([]);
-  const [heldSales, setHeldSales] = useState<HeldSale[]>([]);\n  const [sumupConfig, setSumupConfig] = useState<SumUpReaderConfig>({ enabled: false, reader_id: null });\n  const [sumupAttemptStatus, setSumupAttemptStatus] = useState("");\n  const [sumupAttemptId, setSumupAttemptId] = useState("");\n  const [cardReceipt, setCardReceipt] = useState<CardReceipt | null>(null);
+  const [heldSales, setHeldSales] = useState<HeldSale[]>([]);
   const [heldSaleTitle, setHeldSaleTitle] = useState("");
   const [resumedHeldSaleId, setResumedHeldSaleId] = useState("");
   const [basket, setBasket] = useState<BasketLine[]>([]);
@@ -150,7 +147,7 @@ export default function Home() {
     } catch (reason) { setError(errorText(reason)); }
   }, [tenantId]);
 
-  const loadSumUpConfig = useCallback(async () => {\n    if (!tenantId) return;\n    try { setSumupConfig(await api<SumUpReaderConfig>("payments/sumup/config", { tenantId })); }\n    catch { setSumupConfig({ enabled: false, reader_id: null }); }\n  }, [tenantId]);\n\n  const loadHeldSales = useCallback(async () => {
+  const loadHeldSales = useCallback(async () => {
     if (!tenantId) return;
     try {
       const result = await api<HeldSale[]>("held-sales", { tenantId });
@@ -158,7 +155,7 @@ export default function Home() {
     } catch (reason) { setError(errorText(reason)); }
   }, [tenantId]);
 
-  useEffect(() => { if (section === "pos") { void loadProducts(); void loadHeldSales(); void loadSumUpConfig(); } }, [section, loadProducts, loadHeldSales, loadSumUpConfig]);
+  useEffect(() => { if (section === "pos") { void loadProducts(); void loadHeldSales(); } }, [section, loadProducts, loadHeldSales]);
 
   const basketTotal = basket.reduce((sum, line) => sum + line.product.unit_price_minor * line.quantity, 0);
   const basketCurrency = basket[0]?.product.currency ?? selectedBusiness?.currency_code ?? "GBP";
@@ -227,65 +224,6 @@ export default function Home() {
       await api("held-sales/" + id, { method: "DELETE", tenantId });
       await loadHeldSales();
       setNotice("Held basket deleted.");
-    } catch (reason) { setError(errorText(reason)); }
-    finally { setBusy(false); }
-  }
-
-  async function startSumUpPayment() {
-    if (!tenantId || !basket.length || !sumupConfig.enabled || !sumupConfig.reader_id || busy) return;
-    if (sumupAttemptStatus === "pending" || sumupAttemptStatus === "pending_reconciliation") {
-      setError("A SumUp checkout is already awaiting a result. Check its status before trying another payment.");
-      return;
-    }
-    setBusy(true); setError(""); setNotice("");
-    try {
-      let saleId = checkoutSaleId;
-      if (!saleId) {
-        const sale = await api<{ id: string; amount_minor: number; currency: string; lines: Array<{ product_id: string; name: string; sku: string | null; quantity: number; unit_price_minor: number; tax_rate_bps: number }> }>("sales/basket", {
-          method: "POST", tenantId,
-          body: { lines: basket.map((line) => ({ product_id: line.product.id, quantity: line.quantity })) },
-        });
-        saleId = sale.id;
-        const snapshots = sale.lines.map((line) => ({ product: { id: line.product_id, name: line.name, sku: line.sku, unit_price_minor: line.unit_price_minor, currency: sale.currency, tax_rate_bps: line.tax_rate_bps, is_active: true }, quantity: line.quantity }));
-        setPendingSaleLines(snapshots);
-        setCheckoutSaleId(saleId);
-      }
-      const started = await api<{ sale_id: string; payment_attempt_id: string; status: string; provider_message: string }>("sales/" + saleId + "/payments/sumup", {
-        method: "POST", tenantId, body: { reader_id: sumupConfig.reader_id },
-      });
-      setSumupAttemptId(started.payment_attempt_id);
-      setSumupAttemptStatus(started.status);
-      setNotice(started.provider_message);
-    } catch (reason) {
-      setError(errorText(reason));
-    } finally { setBusy(false); }
-  }
-
-  async function checkSumUpPayment() {
-    if (!tenantId || !checkoutSaleId || busy) return;
-    setBusy(true); setError("");
-    try {
-      const status = await api<SumUpPaymentStatus>("sales/" + checkoutSaleId + "/payments/sumup/status", { tenantId });
-      setSumupAttemptId(status.payment_attempt_id);
-      setSumupAttemptStatus(status.payment_status);
-      if (status.payment_status === "successful" && status.sale_status === "paid") {
-        const lines = pendingSaleLines.length ? pendingSaleLines : basket;
-        setReceiptLines(lines);
-        setCardReceipt({ sale_id: status.sale_id, amount_minor: basketTotal, currency: basketCurrency });
-        if (resumedHeldSaleId) {
-          try { await api("held-sales/" + resumedHeldSaleId, { method: "DELETE", tenantId }); await loadHeldSales(); }
-          catch { setNotice("Card payment confirmed. The held basket could not be removed automatically; delete it from Saved for later."); }
-        }
-        setBasket([]); setPendingSaleLines([]); setCheckoutSaleId(""); setResumedHeldSaleId("");
-        setTendered(""); setSumupAttemptStatus(""); setSumupAttemptId("");
-        setNotice("SumUp card payment confirmed by the provider. Sale is paid.");
-      } else if (status.payment_status === "failed") {
-        setNotice("SumUp reports that this card attempt failed. The sale remains unpaid; you can retry or take cash.");
-      } else if (status.payment_status === "successful" && status.sale_status !== "paid") {
-        setNotice("SumUp reports success, but the sale is not marked paid. Stop checkout and reconcile this payment before retrying.");
-      } else {
-        setNotice("Card payment is still awaiting the final SumUp result. Do not start another payment.");
-      }
     } catch (reason) { setError(errorText(reason)); }
     finally { setBusy(false); }
   }
@@ -518,21 +456,9 @@ export default function Home() {
             <label className="field"><span>Cash received ({basketCurrency})</span><input inputMode="decimal" type="number" min="0" step="0.01" value={tendered} onChange={(event) => setTendered(event.target.value)} placeholder="0.00" /></label>
             <div className="cash-shortcuts">{[basketTotal, 5000, 10000, 20000].filter((value, index, values) => value > 0 && values.indexOf(value) === index).map((value) => <button className="secondary" key={value} onClick={() => setTendered((value / 100).toFixed(2))}>{formatMoney(value)}</button>)}</div>
             <div className="field"><label htmlFor="held-sale-title">Held basket name (optional)</label><input id="held-sale-title" value={heldSaleTitle} onChange={(event) => setHeldSaleTitle(event.target.value)} maxLength={120} placeholder="e.g. Customer collection" disabled={!!checkoutSaleId} /></div>
-            <div className="pos-actions"><button className="secondary" onClick={() => void saveHeldSale()} disabled={!basket.length || busy || !!checkoutSaleId}>Save basket for later</button><button className="quiet danger" onClick={cancelBasket} disabled={!basket.length || busy || !!checkoutSaleId}>Clear basket</button><button className="primary" onClick={() => void collectCash()} disabled={!basket.length || busy || !tendered || sumupAttemptStatus === "pending" || sumupAttemptStatus === "pending_reconciliation"}>{busy ? "Processing…" : "Take cash payment"}</button>
-              <button className="secondary" onClick={() => void startSumUpPayment()} disabled={!basket.length || busy || !sumupConfig.enabled || !sumupConfig.reader_id || sumupAttemptStatus === "pending" || sumupAttemptStatus === "pending_reconciliation"}>{busy ? "Processing…" : "Take card payment (SumUp)"}</button></div>
-            {!sumupConfig.enabled && <p className="fine">SumUp is not configured on the server. Cash checkout remains available.</p>}
+            <div className="pos-actions"><button className="secondary" onClick={() => void saveHeldSale()} disabled={!basket.length || busy || !!checkoutSaleId}>Save basket for later</button><button className="quiet danger" onClick={cancelBasket} disabled={!basket.length || busy || !!checkoutSaleId}>Clear basket</button><button className="primary" onClick={() => void collectCash()} disabled={!basket.length || busy || !tendered}>{busy ? "Processing…" : "Take cash payment"}</button></div>
             {checkoutSaleId && <p className="fine">An unpaid sale has been created. Retry payment here; do not create a duplicate sale.</p>}
-            {(sumupAttemptStatus === "pending" || sumupAttemptStatus === "pending_reconciliation") && <div className="notice"><b>Card checkout awaiting result</b><p>{sumupAttemptStatus === "pending_reconciliation" ? "The request outcome was uncertain. Do not start another attempt until the provider state is checked." : "The reader accepted checkout. The sale remains unpaid until SumUp confirms the final result."}</p><button className="secondary" onClick={() => void checkSumUpPayment()} disabled={busy}>Check card payment status</button></div>}
-            {sumupAttemptStatus === "failed" && <div className="notice"><p>SumUp reports this attempt failed. The sale is still unpaid.</p><button className="secondary" onClick={() => void startSumUpPayment()} disabled={busy || !sumupConfig.enabled}>Retry card payment</button></div>}
           </section>
-          {cardReceipt && <section className="panel receipt-panel">
-            <p className="eyebrow">CARD PAYMENT COMPLETE</p><h3>Receipt</h3>
-            <p>Sale {cardReceipt.sale_id}</p>
-            {receiptLines.map((line) => <div className="list-row" key={line.product.id}><span>{line.quantity} × {line.product.name}</span><b>{formatMoney(line.product.unit_price_minor * line.quantity, cardReceipt.currency)}</b></div>)}
-            <div className="receipt-amount"><span>Total</span><b>{formatMoney(cardReceipt.amount_minor, cardReceipt.currency)}</b></div>
-            <p className="fine">Payment method: SumUp Solo · Attempt: {sumupAttemptId || "confirmed"}</p>
-            <button className="secondary" onClick={() => window.print()}>Print receipt</button>
-          </section>}
           {receipt && <section className="panel receipt-panel">
             <p className="eyebrow">PAYMENT COMPLETE</p><h3>Receipt</h3>
             <p>Sale {receipt.sale_id}</p>
