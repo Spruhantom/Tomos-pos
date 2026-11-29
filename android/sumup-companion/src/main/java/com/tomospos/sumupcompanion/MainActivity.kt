@@ -133,7 +133,7 @@ class MainActivity : ComponentActivity() {
         loginLauncher.launch(SumUpLogin.builder(key).build())
     }
 
-    private fun isMerchantLoggedIn(): Boolean = SumUpAPI.getCurrentMerchant() != null
+    private fun isMerchantLoggedIn(): Boolean = SumUpAPI.isLoggedIn()
 
     private fun refreshReaderStatus() {
         val pending = pendingTransactionId()
