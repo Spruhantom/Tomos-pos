@@ -221,6 +221,17 @@ async fn row_level_security_hides_other_tenants_from_runtime_role() {
         .expect("tenant product should be created");
 
         sqlx::query(
+            "INSERT INTO pos_product_barcodes (tenant_id, product_id, barcode, symbology, is_primary) \
+             VALUES ($1, $2, $3, 'CODE_128', TRUE)",
+        )
+        .bind(tenant_id)
+        .bind(product_id)
+        .bind(sku)
+        .execute(&pool)
+        .await
+        .expect("tenant product barcode should be created");
+
+        sqlx::query(
             "INSERT INTO pos_sale_lines \
              (tenant_id, sale_id, product_id, product_name, product_sku, quantity, \
               unit_price_minor, tax_rate_bps, net_minor, tax_minor, gross_minor) \
@@ -333,6 +344,10 @@ async fn row_level_security_hides_other_tenants_from_runtime_role() {
         .fetch_one(&mut *tx)
         .await
         .expect("product query without tenant context should succeed");
+    let barcodes_without_context: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM pos_product_barcodes")
+        .fetch_one(&mut *tx)
+        .await
+        .expect("barcode query without tenant context should succeed");
     let sale_lines_without_context: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM pos_sale_lines")
         .fetch_one(&mut *tx)
         .await
@@ -361,6 +376,10 @@ async fn row_level_security_hides_other_tenants_from_runtime_role() {
     assert_eq!(
         products_without_context, 0,
         "no tenant context must hide products"
+    );
+    assert_eq!(
+        barcodes_without_context, 0,
+        "no tenant context must hide product barcodes"
     );
     assert_eq!(
         sale_lines_without_context, 0,
@@ -406,6 +425,10 @@ async fn row_level_security_hides_other_tenants_from_runtime_role() {
         .fetch_one(&mut *tx)
         .await
         .expect("tenant-scoped product query should succeed");
+    let visible_barcodes: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM pos_product_barcodes")
+        .fetch_one(&mut *tx)
+        .await
+        .expect("tenant-scoped barcode query should succeed");
     let visible_sale_lines: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM pos_sale_lines")
         .fetch_one(&mut *tx)
         .await
@@ -430,6 +453,10 @@ async fn row_level_security_hides_other_tenants_from_runtime_role() {
     assert_eq!(
         visible_products, 1,
         "tenant A must see only its own product"
+    );
+    assert_eq!(
+        visible_barcodes, 1,
+        "tenant A must see only its own product barcode"
     );
     assert_eq!(
         visible_sale_lines, 1,
