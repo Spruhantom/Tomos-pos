@@ -39,3 +39,12 @@ CREATE POLICY companion_devices_tenant_isolation ON companion_devices
 INSERT INTO permissions (permission_key, description)
 VALUES ('companion.manage', 'Pair and revoke POS companion devices')
 ON CONFLICT (permission_key) DO NOTHING;
+
+-- Existing tenant owners receive the new device-management permission.
+-- Future tenants receive it through initial setup's full Owner permission grant.
+INSERT INTO role_permissions (tenant_id, role_id, permission_id)
+SELECT r.tenant_id, r.id, p.id
+FROM roles r
+JOIN permissions p ON p.permission_key = 'companion.manage'
+WHERE r.tenant_id IS NOT NULL AND r.role_key = 'owner'
+ON CONFLICT DO NOTHING;
