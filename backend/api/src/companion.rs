@@ -231,7 +231,9 @@ pub async fn revoke_device(
         tracing::error!(%error, "companion device revocation failed");
         StatusCode::INTERNAL_SERVER_ERROR
     })?;
-    tx.commit().await.map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    tx.commit()
+        .await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
     if result.rows_affected() == 0 {
         return Err(StatusCode::NOT_FOUND);
     }
