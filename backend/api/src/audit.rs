@@ -157,5 +157,14 @@ mod tests {
         );
         assert_eq!(AuditEntityType::Sale.as_str(), "sale");
         assert_eq!(AuditEntityType::Product.as_str(), "product");
+        assert_eq!(
+            AuditEventType::StockCountStarted.as_str(),
+            "inventory.stock_count_started"
+        );
+        assert_eq!(
+            AuditEventType::StockCountCompleted.as_str(),
+            "inventory.stock_count_completed"
+        );
+        assert_eq!(AuditEntityType::StockCount.as_str(), "stock_count");
     }
 }
