@@ -22,6 +22,8 @@ pub enum AuditEventType {
     HeldSaleSaved,
     HeldSaleDeleted,
     ProductCreated,
+    ProductUpdated,
+    ProductArchived,
 }
 
 impl AuditEventType {
@@ -43,6 +45,8 @@ impl AuditEventType {
             Self::HeldSaleSaved => "sale.held",
             Self::HeldSaleDeleted => "sale.held_deleted",
             Self::ProductCreated => "catalogue.product_created",
+            Self::ProductUpdated => "catalogue.product_updated",
+            Self::ProductArchived => "catalogue.product_archived",
         }
     }
 }
@@ -136,6 +140,14 @@ mod tests {
         assert_eq!(
             AuditEventType::ProductCreated.as_str(),
             "catalogue.product_created"
+        );
+        assert_eq!(
+            AuditEventType::ProductUpdated.as_str(),
+            "catalogue.product_updated"
+        );
+        assert_eq!(
+            AuditEventType::ProductArchived.as_str(),
+            "catalogue.product_archived"
         );
         assert_eq!(AuditEntityType::Sale.as_str(), "sale");
         assert_eq!(AuditEntityType::Product.as_str(), "product");

@@ -26,7 +26,7 @@ Provide one configurable platform for point of sale and business operations acro
 Product and service search, barcode input and scanning (USB/Bluetooth keyboard-wedge scanners plus camera scanning in browsers that support the native BarcodeDetector API), categories, basket, quantity changes, discounts, customer assignment, tax calculation, held sales, split tender, receipts, exchanges, refunds, till sessions, cash movements and end-of-day reconciliation.
 
 ### 2. Catalogue
-Products, services, SKUs, barcodes, categories, variants, bundles, cost and selling prices, tax categories, images, serial/IMEI tracking and effective-dated price lists.
+Products, services, SKUs, barcodes, categories, variants, bundles, cost and selling prices, tax categories, images, serial/IMEI tracking and effective-dated price lists. Product records can be created, edited and archived; SKU and the initial single barcode are unique within each tenant.
 
 ### 3. Inventory and purchasing
 Per-location stock, stock movements, counts, adjustments, transfers, reorder levels, suppliers, purchase orders, goods received, supplier invoices and valuation methods.
