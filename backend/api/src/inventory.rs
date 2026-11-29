@@ -202,8 +202,8 @@ pub async fn transfer_stock(
     {
         return Err(StatusCode::BAD_REQUEST);
     }
-    let source_id = uuid::Uuid::parse_str(&request.source_location_id)
-        .map_err(|_| StatusCode::BAD_REQUEST)?;
+    let source_id =
+        uuid::Uuid::parse_str(&request.source_location_id).map_err(|_| StatusCode::BAD_REQUEST)?;
     let destination_id = uuid::Uuid::parse_str(&request.destination_location_id)
         .map_err(|_| StatusCode::BAD_REQUEST)?;
     let product_id =
