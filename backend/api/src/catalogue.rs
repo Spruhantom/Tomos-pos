@@ -328,11 +328,11 @@ pub async fn update_product(
         AuditEntityType::Product,
         Some(product_id),
         serde_json::json!({
-            "sku": product.sku,
+            "sku": &product.sku,
             "barcode": &product.barcode,
-            "name": product.name,
+            "name": &product.name,
             "unit_price_minor": product.unit_price_minor,
-            "currency": product.currency,
+            "currency": &product.currency,
             "tax_rate_bps": product.tax_rate_bps,
         }),
     )
