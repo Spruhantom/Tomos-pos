@@ -262,6 +262,10 @@ export default function Home() {
     setCameraOpen(false);
   }
 
+  useEffect(() => {
+    if (section !== "pos" || checkoutSaleId) stopCameraScan();
+  }, [section, checkoutSaleId]);
+
   async function startCameraScan() {
     setCameraError("");
     if (!navigator.mediaDevices?.getUserMedia) {
