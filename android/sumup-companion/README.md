@@ -29,6 +29,7 @@ Create `~/.gradle/gradle.properties` (do not commit it) with:
 ```properties
 SUMUP_AFFILIATE_KEY=your_affiliate_key
 TOMOS_SANDBOX_CHECKOUT=true
+TOMOS_PAYMENT_CURRENCY=EUR
 ```
 
 Then run:
@@ -37,7 +38,7 @@ Then run:
 gradle :sumup-companion:assembleDebug
 ```
 
-The sandbox checkout button is disabled unless `TOMOS_SANDBOX_CHECKOUT=true` is set. Only sign in with a SumUp sandbox merchant when testing. The checkbox is an operator acknowledgement, not a technical guarantee that the merchant account is a sandbox account.
+The sandbox checkout button is disabled unless `TOMOS_SANDBOX_CHECKOUT=true` is set. For SumUp's documented sandbox example, set `TOMOS_PAYMENT_CURRENCY=EUR` and use a sandbox merchant configured for EUR. The app checks the logged-in merchant currency against this build setting before checkout. The checkbox is only an operator acknowledgement; it does not prove that an account is a sandbox account. For a UK live merchant build, configure `TOMOS_PAYMENT_CURRENCY=GBP` and keep sandbox checkout disabled.
 
 ## Security
 
