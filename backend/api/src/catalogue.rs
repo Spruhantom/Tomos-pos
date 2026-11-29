@@ -255,7 +255,6 @@ async fn load_product_barcodes(
         .collect())
 }
 
-
 #[derive(Debug, Deserialize)]
 pub struct ProductSearch {
     pub q: Option<String>,
@@ -420,7 +419,8 @@ pub async fn create_product(
         .map_err(|error| {
             if error
                 .as_database_error()
-                .is_some_and(|database_error| database_error.is_unique_violation()) {
+                .is_some_and(|database_error| database_error.is_unique_violation())
+            {
                 return StatusCode::CONFLICT;
             }
             tracing::error!(%error, "product barcodes could not be saved");
@@ -517,7 +517,10 @@ pub async fn update_product(
     let name = request.name.trim().to_string();
     let sku = clean_optional(request.sku, 64);
     let barcodes = normalize_barcodes(request.barcode, request.barcodes)?;
-    let barcode = barcodes.iter().find(|item| item.is_primary).map(|item| item.value.clone());
+    let barcode = barcodes
+        .iter()
+        .find(|item| item.is_primary)
+        .map(|item| item.value.clone());
     let description = clean_optional(request.description, 1000);
 
     let mut tx = auth::begin_tenant_transaction(&state, &context)
@@ -558,8 +561,12 @@ pub async fn update_product(
     .ok_or(StatusCode::NOT_FOUND)?;
 
     replace_product_barcodes(&mut tx, context.tenant_id, product_id, &barcodes)
-        .await.map_err(|error| {
-            if error.as_database_error().is_some_and(|database_error| database_error.is_unique_violation()) {
+        .await
+        .map_err(|error| {
+            if error
+                .as_database_error()
+                .is_some_and(|database_error| database_error.is_unique_violation())
+            {
                 return StatusCode::CONFLICT;
             }
             tracing::error!(%error, "product barcodes could not be saved");
