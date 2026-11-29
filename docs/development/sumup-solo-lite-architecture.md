@@ -34,10 +34,14 @@ The browser must never be trusted to assert that a payment succeeded. SDK handof
 - Never automatically start a second payment after an uncertain outcome.
 - Keep sandbox and physical Solo Lite acceptance tests separate; Virtual Solo cannot prove Bluetooth or physical card behaviour.
 
+## Current Android companion scaffold
+
+A first Android application module now lives at `android/sumup-companion`. It initializes the official SumUp SDK, provides merchant login, opens SumUp reader pairing/management, reports reader connection state, and includes an opt-in sandbox checkout screen. It uses the SDK's `SOLO_LITE`-capable reader-management flow rather than a custom Bluetooth protocol. The sandbox checkout is disabled by default and the app is not yet linked to TomOS POS sales.
+
 ## Migration plan
 
 - Keep the current Solo Cloud API implementation isolated as a legacy adapter while Solo Lite support is built and tested.
-- Add an Android companion module using the official SumUp Android reader SDK.
+- Extend the Android companion module using the official SumUp Android reader SDK.
 - Define the authenticated one-time intent and result APIs before wiring the UI handoff.
 - Add recovery after browser refresh and after Android process death.
 - Add automated tests for duplicate results, stale intents, mismatched amounts, cancellation, timeout and interrupted Bluetooth.
