@@ -146,6 +146,7 @@ pub struct ActiveCheckoutResponse {
     pub amount_minor: i64,
     pub currency: String,
     pub sale_status: String,
+    pub location_id: Option<String>,
     pub lines: Vec<ActiveCheckoutLine>,
     pub payment_attempt: Option<ActivePaymentAttempt>,
 }
@@ -156,6 +157,7 @@ struct ActiveCheckoutRow {
     amount_minor: i64,
     currency: String,
     status: String,
+    location_id: Option<uuid::Uuid>,
 }
 
 #[derive(FromRow)]
@@ -255,6 +257,7 @@ pub async fn get_active_checkout(
         amount_minor: sale.amount_minor,
         currency: sale.currency,
         sale_status: sale.status,
+        location_id: sale.location_id.map(|id| id.to_string()),
         lines,
         payment_attempt: attempt.map(|item| ActivePaymentAttempt {
             id: item.id.to_string(),
