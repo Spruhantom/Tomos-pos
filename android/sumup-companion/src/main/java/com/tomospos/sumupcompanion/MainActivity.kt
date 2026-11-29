@@ -23,6 +23,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var status: TextView
     private lateinit var amount: EditText
     private lateinit var sandboxAcknowledgement: CheckBox
+    private var checkoutInProgress = false
 
     private val loginLauncher = registerForActivityResult(SumUpLoginContract()) { result ->
         val code = result.data?.getIntExtra(SumUpAPI.Response.RESULT_CODE, -1)
@@ -39,13 +40,17 @@ class MainActivity : ComponentActivity() {
     }
 
     private val checkoutLauncher = registerForActivityResult(SumUpCheckoutContract()) { result ->
+        checkoutInProgress = false
         val data = result.data
         val code = data?.getIntExtra(SumUpAPI.Response.RESULT_CODE, -1)
         when (code) {
             SumUpAPI.Response.ResultCode.SUCCESSFUL -> {
                 val transactionCode = data?.getStringExtra(SumUpAPI.Response.TX_CODE).orEmpty()
-                clearPendingTransactionId()
-                updateStatus("SumUp reports payment successful. Transaction: $transactionCode")
+                if (clearPendingTransactionId()) {
+                    updateStatus("SumUp reports sandbox payment successful. Transaction: $transactionCode")
+                } else {
+                    updateStatus("Payment succeeded, but the local safety lock could not be cleared. Keep the attempt blocked and reconcile it before retrying.")
+                }
             }
             SumUpAPI.Response.ResultCode.ERROR_UNKNOWN_TRANSACTION_STATUS ->
                 updateStatus("Payment status is unknown. Attempt ${pendingTransactionId().orEmpty()} is saved. Do not retry until it is reconciled in SumUp.")
@@ -149,23 +154,34 @@ class MainActivity : ComponentActivity() {
         getSharedPreferences("sumup_companion_payments", MODE_PRIVATE)
             .getString("pending_foreign_transaction_id", null)
 
-    private fun savePendingTransactionId(id: String) {
+    /**
+     * Persist synchronously before handing control to the SDK. apply() can return before
+     * the write reaches disk, leaving a process-death window in which a second checkout
+     * could be started with no local record of the first attempt.
+     */
+    private fun savePendingTransactionId(id: String): Boolean =
         getSharedPreferences("sumup_companion_payments", MODE_PRIVATE)
             .edit()
             .putString("pending_foreign_transaction_id", id)
-            .apply()
-    }
+            .commit()
 
-    private fun clearPendingTransactionId() {
+    /**
+     * Keep the safety lock if disk persistence fails. A stale lock is safer than allowing
+     * another payment while the previous transaction may still have completed.
+     */
+    private fun clearPendingTransactionId(): Boolean =
         getSharedPreferences("sumup_companion_payments", MODE_PRIVATE)
             .edit()
             .remove("pending_foreign_transaction_id")
-            .apply()
-    }
+            .commit()
 
     private fun startSandboxCheckout() {
         if (!BuildConfig.SANDBOX_CHECKOUT_ENABLED) {
             updateStatus("Sandbox checkout is disabled in this build.")
+            return
+        }
+        if (checkoutInProgress) {
+            updateStatus("A checkout is already being opened. Wait for its result.")
             return
         }
         val unresolvedAttempt = pendingTransactionId()
@@ -209,10 +225,21 @@ class MainActivity : ComponentActivity() {
             .foreignTransactionId(foreignTransactionId)
             .configureRetryPolicy(2_000, 60_000, true)
             .build()
-        savePendingTransactionId(foreignTransactionId)
-        SumUpAPI.prepareForCheckout()
+
+        if (!savePendingTransactionId(foreignTransactionId)) {
+            updateStatus("Could not safely save the payment attempt to device storage. Checkout was not started.")
+            return
+        }
+
+        checkoutInProgress = true
         updateStatus("Preparing the Solo Lite for sandbox checkout…")
-        checkoutLauncher.launch(payment)
+        try {
+            SumUpAPI.prepareForCheckout()
+            checkoutLauncher.launch(payment)
+        } catch (error: Exception) {
+            checkoutInProgress = false
+            updateStatus("Checkout could not be opened. Attempt $foreignTransactionId remains locked for reconciliation. ${error.message.orEmpty()}")
+        }
     }
 
     private fun updateStatus(message: String) {
