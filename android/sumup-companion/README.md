@@ -9,8 +9,10 @@ Native Android companion for the **SumUp Solo Lite**, using SumUp's official And
 - Pair/manage Solo Lite through SumUp's reader-management screen.
 - Read the SDK reader-connected state.
 - Optionally run a sandbox checkout when the build is explicitly configured for sandbox testing.
+- Persist the unique foreign transaction ID synchronously before opening checkout; if persistence fails, checkout is not launched.
+- Keep unresolved attempts locked across app restarts and prevent duplicate checkout launches while the SDK checkout activity is opening.
 
-The app is **not yet connected to a TomOS POS sale**. Secure POS-to-companion pairing, server-issued single-use payment intents, result callbacks, transaction reconciliation and end-to-end tests are follow-on milestones. Do not use this initial build for live payment collection.
+The app is **not yet connected to a TomOS POS sale**. Secure POS-to-companion pairing, server-issued single-use payment intents, result callbacks, backend transaction verification/reconciliation and end-to-end tests are follow-on milestones. Do not use this initial build for live payment collection.
 
 ## Requirements
 
@@ -40,9 +42,15 @@ gradle :sumup-companion:assembleDebug
 
 The sandbox checkout button is disabled unless `TOMOS_SANDBOX_CHECKOUT=true` is set. For SumUp's documented sandbox example, set `TOMOS_PAYMENT_CURRENCY=EUR` and use a sandbox merchant configured for EUR. The app checks the logged-in merchant currency against this build setting before checkout. The checkbox is only an operator acknowledgement; it does not prove that an account is a sandbox account. For a UK live merchant build, configure `TOMOS_PAYMENT_CURRENCY=GBP` and keep sandbox checkout disabled.
 
+## Payment-attempt safety
+
+- The foreign transaction ID is written with synchronous SharedPreferences `commit()` before the SDK checkout is launched. If the write fails, no checkout is started.
+- The pending ID is retained for unknown, cancelled, failed or otherwise unconfirmed results. The operator must reconcile the attempt in SumUp before retrying.
+- If the SDK reports success but the local safety lock cannot be cleared durably, the app continues to block another attempt.
+- This local lock is a device-side safeguard, not backend payment verification or a substitute for reconciling against SumUp's Transactions API.
+
 ## Security
 
 - Never commit Affiliate Keys, merchant credentials, access tokens or signing secrets.
 - The Affiliate Key is supplied through local Gradle properties and is not stored in source control.
-- Unknown transaction status is treated as uncertain; do not retry until the transaction is reconciled in SumUp.
 - A successful SDK result is not yet sufficient to settle a TomOS POS sale; the planned backend callback must verify transaction reference, amount and currency first.
