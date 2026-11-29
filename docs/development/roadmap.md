@@ -66,9 +66,14 @@
 - [x] Product catalogue row-level security integration coverage.
 - [x] Till barcode lookup for USB/Bluetooth keyboard-wedge scanners (scan then Enter), with barcode included in product search.
 - [x] Product update/archive API and management screen with tenant permission checks, SKU/barcode uniqueness conflicts and transactional audit events.
-- [ ] Dedicated barcode assignment/management screen with multiple barcode formats and printable labels.
+- [x] Multiple tenant-scoped barcodes per product, primary barcode selection, duplicate protection and legacy barcode backfill.
+- [x] EAN-13, EAN-8, UPC-A and UPC-E check-digit validation plus Code 39 character validation and Code 128/QR input validation.
+- [x] Product barcode management screen and printable A4 label sheets with product, barcode text and symbology.
+- [x] Initial stocktaking workflow with location snapshots, counted quantities, variance posting to an immutable stock movement ledger and audit events.
+- [ ] Scannable barcode graphics on label templates, label-printer sizing and physical printer acceptance tests.
+- [ ] Stock receiving, transfers, sales depletion, adjustments and live stock balance reporting.
 - [x] Camera barcode scanning using the browser native BarcodeDetector API where supported, with rear-camera preference, format capability checks, permission/error handling and automatic stream cleanup.
-- [ ] Multiple barcodes per product, barcode format validation (EAN/UPC/Code 128/Code 39/QR), duplicate handling and printable labels.
+
 - Products, services, categories, variants and barcodes.
 - Stock locations and immutable stock movements.
 - Suppliers, purchase orders and goods receiving.
