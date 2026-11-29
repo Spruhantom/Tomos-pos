@@ -191,7 +191,7 @@ pub async fn get_active_checkout(
         })?;
 
     let Some(sale) = sqlx::query_as::<_, ActiveCheckoutRow>(
-        "SELECT id, amount_minor, currency, status FROM pos_sales \
+        "SELECT id, amount_minor, currency, status, location_id FROM pos_sales \
          WHERE created_by = $1 AND status = 'unpaid' \
          ORDER BY created_at DESC LIMIT 1",
     )
