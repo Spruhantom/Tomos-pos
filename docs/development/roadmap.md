@@ -92,7 +92,9 @@
 - [ ] Provider reconciliation for uncertain outcomes, failed callback recovery and sandbox end-to-end validation.
 - [ ] Durable till checkout recovery: restore the latest unpaid sale and payment attempt after browser refresh; add integration tests and multi-checkout recovery UX.
 - [x] Initial SumUp Solo Lite Android companion scaffold using the official Android reader SDK and Bluetooth reader-management flow; do not route Solo Lite through the Solo Cloud API adapter.
-- [ ] Complete secure POS-to-companion pairing, server-issued single-use payment intents, backend transaction verification, callbacks, reconciliation and physical Solo Lite acceptance tests.
+- [x] Server-issued 256-bit, five-minute, single-use QR pairing codes; hashed-at-rest codes, tenant-scoped device registration/list/revocation and pairing audit event.
+- [ ] Companion device authentication and credential revocation enforcement.
+- [ ] Server-issued single-use payment intents, backend transaction verification, callbacks, reconciliation and physical Solo Lite acceptance tests.
 - Sandbox integration for selected card/payment-link providers.
 - Signed webhook processing, idempotency and reconciliation.
 - Provider and terminal capability matrix.

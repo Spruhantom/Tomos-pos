@@ -3,6 +3,7 @@ mod auth;
 mod basket;
 mod cash;
 mod catalogue;
+mod companion;
 mod held_sales;
 mod sales;
 pub(crate) mod sumup;
@@ -294,6 +295,46 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                     auth::PermissionState {
                         auth: auth_state.clone(),
                         permission_key: "business.read",
+                    },
+                    auth::require_permission,
+                ))
+                .route_layer(from_fn_with_state(auth_state.clone(), auth::require_tenant)),
+        )
+        .route(
+            "/api/v1/companion/pair",
+            post(companion::redeem_pairing_code),
+        )
+        .route(
+            "/api/v1/companion/pairing-codes",
+            post(companion::create_pairing_code)
+                .route_layer(from_fn_with_state(
+                    auth::PermissionState {
+                        auth: auth_state.clone(),
+                        permission_key: "companion.manage",
+                    },
+                    auth::require_permission,
+                ))
+                .route_layer(from_fn_with_state(auth_state.clone(), auth::require_tenant)),
+        )
+        .route(
+            "/api/v1/companion/devices",
+            get(companion::list_devices)
+                .route_layer(from_fn_with_state(
+                    auth::PermissionState {
+                        auth: auth_state.clone(),
+                        permission_key: "companion.manage",
+                    },
+                    auth::require_permission,
+                ))
+                .route_layer(from_fn_with_state(auth_state.clone(), auth::require_tenant)),
+        )
+        .route(
+            "/api/v1/companion/devices/{device_id}",
+            delete(companion::revoke_device)
+                .route_layer(from_fn_with_state(
+                    auth::PermissionState {
+                        auth: auth_state.clone(),
+                        permission_key: "companion.manage",
                     },
                     auth::require_permission,
                 ))
