@@ -49,12 +49,11 @@ pub async fn sumup_reader_config(
 ) -> Json<SumUpReaderConfigResponse> {
     let reader_id = std::env::var("SUMUP_READER_ID").ok()
         .filter(|value| !value.trim().is_empty());
-    let enabled = reader_id.is_some()
-        && std::env::var("SUMUP_API_KEY").is_ok()
-        && std::env::var("SUMUP_AFFILIATE_KEY").is_ok()
-        && std::env::var("SUMUP_MERCHANT_CODE").is_ok()
-        && std::env::var("SUMUP_PUBLIC_BASE_URL").is_ok();
-    Json(SumUpReaderConfigResponse { enabled, reader_id })
+    let enabled = sumup_client().is_ok()
+        && std::env::var("SUMUP_PUBLIC_BASE_URL").ok()
+            .and_then(|value| url::Url::parse(&value).ok())
+            .is_some_and(|url| url.scheme() == "https" && url.host_str().is_some());
+    Json(SumUpReaderConfigResponse { enabled, reader_id: if enabled { reader_id } else { None } })
 }
 
 #[derive(Debug, Deserialize)]
