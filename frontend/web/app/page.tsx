@@ -42,7 +42,10 @@ export default function Home() {
   const [roles, setRoles] = useState<Role[]>([]);
   const [permissions, setPermissions] = useState<Permission[]>([]);
   const [section, setSection] = useState<Section>("overview");
-  const [products, setProducts] = useState<Product[]>([]);\n  const [editingProductId, setEditingProductId] = useState("");\n  const [productForm, setProductForm] = useState({ name: "", sku: "", barcode: "", description: "", price: "", currency: "GBP", taxRate: "20" });\n  const [catalogueSearch, setCatalogueSearch] = useState("");
+  const [products, setProducts] = useState<Product[]>([]);
+  const [editingProductId, setEditingProductId] = useState("");
+  const [productForm, setProductForm] = useState({ name: "", sku: "", barcode: "", description: "", price: "", currency: "GBP", taxRate: "20" });
+  const [catalogueSearch, setCatalogueSearch] = useState("");
   const [heldSales, setHeldSales] = useState<HeldSale[]>([]);
   const [sumupConfig, setSumupConfig] = useState<SumUpReaderConfig>({ enabled: false, reader_id: null });
   const [sumupAttemptStatus, setSumupAttemptStatus] = useState("");
