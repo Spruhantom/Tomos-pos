@@ -277,6 +277,12 @@ pub struct CompanionSessionResponse {
 }
 
 #[derive(FromRow)]
+struct DeviceCredentialRow {
+    device_id: uuid::Uuid,
+    tenant_id: uuid::Uuid,
+}
+
+#[derive(FromRow)]
 struct AuthenticatedDeviceRow {
     id: uuid::Uuid,
     tenant_id: uuid::Uuid,
@@ -291,30 +297,54 @@ pub async fn authenticate_device(
         .get(header::AUTHORIZATION)
         .and_then(|value| value.to_str().ok())
         .and_then(|value| value.strip_prefix("Bearer "))
-        .filter(|value| value.len() == 64 && value.bytes().all(|byte| byte.is_ascii_hexdigit()))
+        .filter(|value| {
+            value.len() == 64 && value.bytes().all(|byte| byte.is_ascii_hexdigit())
+        })
         .ok_or(StatusCode::UNAUTHORIZED)?;
 
-    let mut tx = state.db.begin().await.map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
-    let device = sqlx::query_as::<_, AuthenticatedDeviceRow>(
-        "SELECT d.id, d.tenant_id, d.label
-         FROM companion_device_credentials c
-         JOIN companion_devices d ON d.id = c.device_id AND d.tenant_id = c.tenant_id
-         WHERE c.token_hash = $1 AND c.revoked_at IS NULL AND d.revoked_at IS NULL",
+    let mut tx = state
+        .db
+        .begin()
+        .await
+        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+
+    // Resolve the tenant from the internal credential table before querying
+    // tenant-RLS-protected companion device data.
+    let credential = sqlx::query_as::<_, DeviceCredentialRow>(
+        "SELECT device_id, tenant_id
+         FROM companion_device_credentials
+         WHERE token_hash = $1 AND revoked_at IS NULL",
     )
     .bind(secret_hash(token))
     .fetch_optional(&mut *tx)
     .await
     .map_err(|error| {
-        tracing::error!(%error, "companion device authentication failed");
+        tracing::error!(%error, "companion credential lookup failed");
         StatusCode::SERVICE_UNAVAILABLE
     })?
     .ok_or(StatusCode::UNAUTHORIZED)?;
 
     sqlx::query("SELECT set_config('app.tenant_id', $1, true)")
-        .bind(device.tenant_id.to_string())
+        .bind(credential.tenant_id.to_string())
         .execute(&mut *tx)
         .await
         .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+
+    let device = sqlx::query_as::<_, AuthenticatedDeviceRow>(
+        "SELECT id, tenant_id, label
+         FROM companion_devices
+         WHERE id = $1 AND tenant_id = $2 AND revoked_at IS NULL",
+    )
+    .bind(credential.device_id)
+    .bind(credential.tenant_id)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(|error| {
+        tracing::error!(%error, "companion device lookup failed");
+        StatusCode::SERVICE_UNAVAILABLE
+    })?
+    .ok_or(StatusCode::UNAUTHORIZED)?;
+
     sqlx::query(
         "UPDATE companion_devices SET last_seen_at = now()
          WHERE id = $1 AND tenant_id = $2 AND revoked_at IS NULL",
@@ -327,7 +357,9 @@ pub async fn authenticate_device(
         tracing::error!(%error, "companion last-seen update failed");
         StatusCode::SERVICE_UNAVAILABLE
     })?;
-    tx.commit().await.map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+    tx.commit()
+        .await
+        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
 
     Ok(Json(CompanionSessionResponse {
         device_id: device.id.to_string(),
