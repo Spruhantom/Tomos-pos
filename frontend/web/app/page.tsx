@@ -16,6 +16,7 @@ type ProductBarcode = { value: string; symbology: string; is_primary: boolean };
 type Product = { id: string; barcode?: string | null; barcodes?: ProductBarcode[]; sku: string | null; name: string; description?: string | null; unit_price_minor: number; currency: string; tax_rate_bps: number; is_active: boolean };
 type StockCountLine = { product_id: string; product_name: string; sku: string | null; barcode: string | null; expected_quantity: string; counted_quantity: string | null };
 type StockCount = { id: string; location_id: string; status: string; lines: StockCountLine[] };
+type StockBalance = { product_id: string; product_name: string; sku: string | null; quantity: string };
 type BasketLine = { product: Product; quantity: number };
 type CashReceipt = { sale_id: string; payment_id: string; amount_minor: number; tendered_minor: number; change_minor: number; currency: string; status: string };
 type SumUpReaderConfig = { enabled: boolean; reader_id: string | null };
@@ -63,6 +64,14 @@ export default function Home() {
   const [barcodeEntries, setBarcodeEntries] = useState<ProductBarcode[]>([{ value: "", symbology: "EAN_13", is_primary: true }]);
   const [stockLocationId, setStockLocationId] = useState("");
   const [stockCount, setStockCount] = useState<StockCount | null>(null);
+  const [stockBalances, setStockBalances] = useState<StockBalance[]>([]);
+  const [receiptProductId, setReceiptProductId] = useState("");
+  const [receiptQuantity, setReceiptQuantity] = useState("1");
+  const [receiptNote, setReceiptNote] = useState("");
+  const [transferProductId, setTransferProductId] = useState("");
+  const [transferDestinationId, setTransferDestinationId] = useState("");
+  const [transferQuantity, setTransferQuantity] = useState("1");
+  const [transferNote, setTransferNote] = useState("");
   const [heldSales, setHeldSales] = useState<HeldSale[]>([]);
   const [sumupConfig, setSumupConfig] = useState<SumUpReaderConfig>({ enabled: false, reader_id: null });
   const [sumupAttemptStatus, setSumupAttemptStatus] = useState("");
@@ -185,6 +194,14 @@ export default function Home() {
     } catch (reason) { setError(errorText(reason)); }
   }, [tenantId]);
 
+  const loadStockBalances = useCallback(async () => {
+    if (!tenantId || !stockLocationId) { setStockBalances([]); return; }
+    try {
+      const result = await api<StockBalance[]>("stock/balances?location_id=" + encodeURIComponent(stockLocationId), { tenantId });
+      setStockBalances(result);
+    } catch (reason) { setError(errorText(reason)); }
+  }, [tenantId, stockLocationId]);
+
   const loadSumUpConfig = useCallback(async () => {
     if (!tenantId) return;
     try { setSumupConfig(await api<SumUpReaderConfig>("payments/sumup/config", { tenantId })); }
@@ -235,7 +252,8 @@ export default function Home() {
     }
   }, [tenantId, basket.length, checkoutSaleId]);
 
-  useEffect(() => { if (section === "pos" || section === "catalogue") void loadProducts(); if (section === "pos") { void loadHeldSales(); void loadSumUpConfig(); void loadActiveCheckout(); } }, [section, loadProducts, loadHeldSales, loadSumUpConfig, loadActiveCheckout]);
+  useEffect(() => { if (section === "pos" || section === "catalogue" || section === "inventory") void loadProducts(); if (section === "pos") { void loadHeldSales(); void loadSumUpConfig(); void loadActiveCheckout(); } }, [section, loadProducts, loadHeldSales, loadSumUpConfig, loadActiveCheckout]);
+  useEffect(() => { if (section === "inventory" && stockLocationId) void loadStockBalances(); }, [section, stockLocationId, loadStockBalances]);
 
   const basketTotal = basket.reduce((sum, line) => sum + line.product.unit_price_minor * line.quantity, 0);
   const basketCurrency = basket[0]?.product.currency ?? selectedBusiness?.currency_code ?? "GBP";
@@ -639,6 +657,36 @@ export default function Home() {
     finally { setBusy(false); }
   }
 
+  async function receiveStock() {
+    if (!stockLocationId || !receiptProductId || !receiptQuantity.trim() || busy) return;
+    setBusy(true); setError(""); setNotice("");
+    try {
+      await api("stock/receipts", {
+        method: "POST", tenantId,
+        body: { location_id: stockLocationId, product_id: receiptProductId, quantity: receiptQuantity, note: receiptNote.trim() || undefined },
+      });
+      setReceiptQuantity("1"); setReceiptNote("");
+      await loadStockBalances();
+      setNotice("Goods received and added to the stock movement ledger.");
+    } catch (reason) { setError(errorText(reason)); }
+    finally { setBusy(false); }
+  }
+
+  async function transferStock() {
+    if (!stockLocationId || !transferDestinationId || !transferProductId || !transferQuantity.trim() || busy) return;
+    setBusy(true); setError(""); setNotice("");
+    try {
+      await api("stock/transfers", {
+        method: "POST", tenantId,
+        body: { source_location_id: stockLocationId, destination_location_id: transferDestinationId, product_id: transferProductId, quantity: transferQuantity, note: transferNote.trim() || undefined },
+      });
+      setTransferQuantity("1"); setTransferNote("");
+      await loadStockBalances();
+      setNotice("Stock transfer recorded at both locations.");
+    } catch (reason) { setError(errorText(reason)); }
+    finally { setBusy(false); }
+  }
+
   function printProductLabels(product: Product) {
     const entries = product.barcodes?.length ? product.barcodes : product.barcode ? [{ value: product.barcode, symbology: "CODE_128", is_primary: true }] : [];
     if (!entries.length) { setError("Add at least one barcode before printing labels."); return; }
@@ -904,16 +952,48 @@ export default function Home() {
 
         {section === "inventory" && <div className="columns">
           <section className="panel">
-            <p className="eyebrow">INVENTORY CONTROL</p><h3>Start a stocktake</h3>
-            <p className="muted">Choose a business location. TomOS POS snapshots expected stock, then records counted quantities and posts any variance as an immutable movement when completed.</p>
+            <p className="eyebrow">INVENTORY CONTROL</p><h3>Stock operations</h3>
+            <p className="muted">Choose a location to review stock, receive deliveries, transfer items and perform a stocktake. All changes are recorded in the stock movement ledger.</p>
             <label className="field"><span>Stock location</span><select value={stockLocationId} onChange={(event) => setStockLocationId(event.target.value)}>
               <option value="">Choose a location</option>
               {locations.filter((location) => location.is_active).map((location) => <option key={location.id} value={location.id}>{location.name}</option>)}
             </select></label>
-            <button className="primary" onClick={() => void startStockCount()} disabled={busy || !stockLocationId}>Start stocktake</button>
+            <div className="pos-actions"><button className="secondary" onClick={() => void loadStockBalances()} disabled={busy || !stockLocationId}>Refresh balances</button><button className="primary" onClick={() => void startStockCount()} disabled={busy || !stockLocationId}>Start stocktake</button></div>
+            <h4>Current stock</h4>
+            {!stockLocationId ? <p className="muted">Select a location to view its stock balances.</p> : stockBalances.length ? <div className="stack">
+              {stockBalances.map((item) => <div className="list-row" key={item.product_id}>
+                <div><b>{item.product_name}</b><small>{item.sku || "No SKU"}</small></div>
+                <strong>{item.quantity}</strong>
+              </div>)}
+            </div> : <p className="muted">No active products or stock balances found for this location.</p>}
           </section>
           <section className="panel">
-            <p className="eyebrow">ACTIVE STOCKTAKE</p><h3>{stockCount ? "Count " + stockCount.id.slice(0, 8) : "No stocktake selected"}</h3>
+            <p className="eyebrow">GOODS RECEIVING</p><h3>Receive stock</h3>
+            <p className="muted">Record a supplier delivery or other incoming stock against the selected location.</p>
+            <label className="field"><span>Product</span><select value={receiptProductId} onChange={(event) => setReceiptProductId(event.target.value)}>
+              <option value="">Choose a product</option>
+              {products.filter((product) => product.is_active).map((product) => <option key={product.id} value={product.id}>{product.name}{product.sku ? " · " + product.sku : ""}</option>)}
+            </select></label>
+            <Input label="Quantity received" value={receiptQuantity} onChange={setReceiptQuantity} />
+            <Input label="Delivery note (optional)" value={receiptNote} onChange={setReceiptNote} />
+            <button className="primary" onClick={() => void receiveStock()} disabled={busy || !stockLocationId || !receiptProductId || !receiptQuantity.trim()}>Record goods received</button>
+            <div className="divider" />
+            <p className="eyebrow">LOCATION TRANSFER</p><h3>Transfer stock</h3>
+            <label className="field"><span>Product</span><select value={transferProductId} onChange={(event) => setTransferProductId(event.target.value)}>
+              <option value="">Choose a product</option>
+              {products.filter((product) => product.is_active).map((product) => <option key={product.id} value={product.id}>{product.name}{product.sku ? " · " + product.sku : ""}</option>)}
+            </select></label>
+            <label className="field"><span>Destination location</span><select value={transferDestinationId} onChange={(event) => setTransferDestinationId(event.target.value)}>
+              <option value="">Choose destination</option>
+              {locations.filter((location) => location.is_active && location.id !== stockLocationId).map((location) => <option key={location.id} value={location.id}>{location.name}</option>)}
+            </select></label>
+            <Input label="Quantity to transfer" value={transferQuantity} onChange={setTransferQuantity} />
+            <Input label="Transfer note (optional)" value={transferNote} onChange={setTransferNote} />
+            <button className="secondary" onClick={() => void transferStock()} disabled={busy || !stockLocationId || !transferDestinationId || !transferProductId || !transferQuantity.trim()}>Transfer stock</button>
+          </section>
+          <section className="panel">
+            <p className="eyebrow">STOCKTAKING</p><h3>{stockCount ? "Count " + stockCount.id.slice(0, 8) : "Active stocktake"}</h3>
+            <p className="muted">Count physical quantities. On completion, any variance is posted as an immutable stock movement.</p>
             {stockCount && <>
               <p className="fine">Status: {stockCount.status} · {stockCount.lines.length} products · Location {locations.find((location) => location.id === stockCount.location_id)?.name ?? stockCount.location_id}</p>
               <div className="stack">
