@@ -628,6 +628,10 @@ export default function Home() {
     if (!window.confirm("Complete this stocktake and post the stock variances to the immutable movement ledger?")) return;
     setBusy(true); setError("");
     try {
+      await api<StockCount>("stock/counts/" + stockCount.id + "/lines", {
+        method: "PUT", tenantId,
+        body: { lines: stockCount.lines.map((line) => ({ product_id: line.product_id, counted_quantity: line.counted_quantity })) },
+      });
       const result = await api<StockCount>("stock/counts/" + stockCount.id + "/complete", { method: "POST", tenantId });
       setStockCount(result);
       setNotice("Stocktake completed. Variances have been recorded as stock movements.");
