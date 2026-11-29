@@ -17,6 +17,7 @@ type BasketLine = { product: Product; quantity: number };
 type CashReceipt = { sale_id: string; payment_id: string; amount_minor: number; tendered_minor: number; change_minor: number; currency: string; status: string };
 type SumUpReaderConfig = { enabled: boolean; reader_id: string | null };
 type SumUpPaymentStatus = { sale_id: string; sale_status: string; payment_attempt_id: string; payment_status: string; amount_minor: number; currency: string };
+type ActiveCheckout = { sale_id: string; amount_minor: number; currency: string; sale_status: string; lines: Array<{ product_id: string; name: string; sku: string | null; quantity: number; unit_price_minor: number; tax_rate_bps: number }>; payment_attempt: { id: string; status: string } | null };
 type CardReceipt = { sale_id: string; payment_attempt_id: string; amount_minor: number; currency: string };
 type HeldSale = { id: string; title: string; currency: string; net_minor: number; tax_minor: number; amount_minor: number; line_count: number; updated_at: string; lines: Array<{ product_id: string; name: string; sku: string | null; quantity: number; unit_price_minor: number; tax_rate_bps: number; net_minor: number; tax_minor: number; gross_minor: number }> };
 
@@ -169,7 +170,43 @@ export default function Home() {
     } catch (reason) { setError(errorText(reason)); }
   }, [tenantId]);
 
-  useEffect(() => { if (section === "pos") { void loadProducts(); void loadHeldSales(); void loadSumUpConfig(); } }, [section, loadProducts, loadHeldSales, loadSumUpConfig]);
+  const loadActiveCheckout = useCallback(async () => {
+    if (!tenantId || basket.length || checkoutSaleId) return;
+    try {
+      const active = await api<ActiveCheckout | null>("sales/active-checkout", { tenantId });
+      if (!active || !active.lines.length) return;
+      const snapshots: BasketLine[] = active.lines.map((line) => ({
+        product: {
+          id: line.product_id,
+          name: line.name,
+          sku: line.sku,
+          unit_price_minor: line.unit_price_minor,
+          currency: active.currency,
+          tax_rate_bps: line.tax_rate_bps,
+          is_active: true,
+        },
+        quantity: line.quantity,
+      }));
+      setBasket(snapshots);
+      setPendingSaleLines(snapshots);
+      setCheckoutSaleId(active.sale_id);
+      setSumupAttemptId(active.payment_attempt?.id ?? "");
+      setSumupAttemptStatus(active.payment_attempt?.status ?? "");
+      setSumupNeedsReconciliation(active.payment_attempt?.status === "successful");
+      setTendered("");
+      setNotice(active.payment_attempt?.status === "pending"
+        ? "Recovered an unpaid checkout with a card payment still awaiting confirmation. Check its status before taking another payment."
+        : active.payment_attempt?.status === "successful"
+          ? "Recovered a checkout with a provider success that is not yet reconciled to the sale. Do not collect another payment."
+          : active.payment_attempt?.status === "failed"
+            ? "Recovered an unpaid checkout. Its previous card attempt failed; you can choose another payment method."
+            : "Recovered your unfinished checkout after the page was refreshed.");
+    } catch (reason) {
+      setError(errorText(reason));
+    }
+  }, [tenantId, basket.length, checkoutSaleId]);
+
+  useEffect(() => { if (section === "pos") { void loadProducts(); void loadHeldSales(); void loadSumUpConfig(); void loadActiveCheckout(); } }, [section, loadProducts, loadHeldSales, loadSumUpConfig, loadActiveCheckout]);
 
   const basketTotal = basket.reduce((sum, line) => sum + line.product.unit_price_minor * line.quantity, 0);
   const basketCurrency = basket[0]?.product.currency ?? selectedBusiness?.currency_code ?? "GBP";
