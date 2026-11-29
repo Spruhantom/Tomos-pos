@@ -69,7 +69,7 @@ fn valid_quantity(value: &str) -> bool {
     !whole.is_empty()
         && whole.len() <= 15
         && whole.bytes().all(|byte| byte.is_ascii_digit())
-        && fraction.is_none_or(|digits| {
+        && fraction.map_or(true, |digits| {
             !digits.is_empty()
                 && digits.len() <= 3
                 && digits.bytes().all(|byte| byte.is_ascii_digit())
