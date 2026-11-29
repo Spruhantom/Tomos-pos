@@ -1,0 +1,47 @@
+# TomOS SumUp Companion (Android)
+
+Native Android companion for the **SumUp Solo Lite**, using SumUp's official Android Reader SDK. It does not implement the reader Bluetooth protocol itself.
+
+## First milestone
+
+- Initialise the official SumUp SDK.
+- Sign in through the SDK merchant login flow.
+- Pair/manage Solo Lite through SumUp's reader-management screen.
+- Read the SDK reader-connected state.
+- Optionally run a sandbox checkout when the build is explicitly configured for sandbox testing.
+
+The app is **not yet connected to a TomOS POS sale**. Secure POS-to-companion pairing, server-issued single-use payment intents, result callbacks, transaction reconciliation and end-to-end tests are follow-on milestones. Do not use this initial build for live payment collection.
+
+## Requirements
+
+- Android SDK 36 and Java 17.
+- Android Gradle Plugin 9.2.1 and Kotlin 2.4.0.
+- SumUp merchant or sandbox account.
+- Affiliate Key registered for application ID `com.tomospos.sumupcompanion`.
+- Physical Android device and Solo Lite for Bluetooth acceptance testing.
+
+The SDK requires Android API 26 or later. See the [official Android setup guide](https://developer.sumup.com/terminal-payments/sdks/android/setup/) and [quickstart](https://developer.sumup.com/terminal-payments/sdks/android/quickstart/).
+
+## Local build
+
+Create `~/.gradle/gradle.properties` (do not commit it) with:
+
+```properties
+SUMUP_AFFILIATE_KEY=your_affiliate_key
+TOMOS_SANDBOX_CHECKOUT=true
+```
+
+Then run:
+
+```bash
+gradle :sumup-companion:assembleDebug
+```
+
+The sandbox checkout button is disabled unless `TOMOS_SANDBOX_CHECKOUT=true` is set. Only sign in with a SumUp sandbox merchant when testing. The checkbox is an operator acknowledgement, not a technical guarantee that the merchant account is a sandbox account.
+
+## Security
+
+- Never commit Affiliate Keys, merchant credentials, access tokens or signing secrets.
+- The Affiliate Key is supplied through local Gradle properties and is not stored in source control.
+- Unknown transaction status is treated as uncertain; do not retry until the transaction is reconciled in SumUp.
+- A successful SDK result is not yet sufficient to settle a TomOS POS sale; the planned backend callback must verify transaction reference, amount and currency first.
