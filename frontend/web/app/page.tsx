@@ -652,6 +652,7 @@ export default function Home() {
       });
       const result = await api<StockCount>("stock/counts/" + stockCount.id + "/complete", { method: "POST", tenantId });
       setStockCount(result);
+      await loadStockBalances();
       setNotice("Stocktake completed. Variances have been recorded as stock movements.");
     } catch (reason) { setError(errorText(reason)); }
     finally { setBusy(false); }
@@ -974,7 +975,7 @@ export default function Home() {
               <option value="">Choose a product</option>
               {products.filter((product) => product.is_active).map((product) => <option key={product.id} value={product.id}>{product.name}{product.sku ? " · " + product.sku : ""}</option>)}
             </select></label>
-            <Input label="Quantity received" value={receiptQuantity} onChange={setReceiptQuantity} />
+            <Input label="Quantity received" value={receiptQuantity} onChange={setReceiptQuantity} type="number" min={0.001} step="0.001" />
             <Input label="Delivery note (optional)" value={receiptNote} onChange={setReceiptNote} />
             <button className="primary" onClick={() => void receiveStock()} disabled={busy || !stockLocationId || !receiptProductId || !receiptQuantity.trim()}>Record goods received</button>
             <div className="divider" />
@@ -987,7 +988,7 @@ export default function Home() {
               <option value="">Choose destination</option>
               {locations.filter((location) => location.is_active && location.id !== stockLocationId).map((location) => <option key={location.id} value={location.id}>{location.name}</option>)}
             </select></label>
-            <Input label="Quantity to transfer" value={transferQuantity} onChange={setTransferQuantity} />
+            <Input label="Quantity to transfer" value={transferQuantity} onChange={setTransferQuantity} type="number" min={0.001} step="0.001" />
             <Input label="Transfer note (optional)" value={transferNote} onChange={setTransferNote} />
             <button className="secondary" onClick={() => void transferStock()} disabled={busy || !stockLocationId || !transferDestinationId || !transferProductId || !transferQuantity.trim()}>Transfer stock</button>
           </section>
