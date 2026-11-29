@@ -446,11 +446,6 @@ pub async fn create_product(
         StatusCode::INTERNAL_SERVER_ERROR
     })?;
 
-    tx.commit().await.map_err(|error| {
-        tracing::error!(%error, "product creation commit failed");
-        StatusCode::INTERNAL_SERVER_ERROR
-    })?;
-
     let mut response: ProductResponse = product.into();
     response.barcodes = load_product_barcodes(
         &mut tx,
