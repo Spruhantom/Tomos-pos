@@ -586,6 +586,23 @@ export default function Home() {
     setError(""); setNotice("");
   }
 
+  function printProductLabels(product: Product) {
+    const entries = product.barcodes?.length ? product.barcodes : product.barcode ? [{ value: product.barcode, symbology: "CODE_128", is_primary: true }] : [];
+    if (!entries.length) { setError("Add at least one barcode before printing labels."); return; }
+    const escapeHtml = (value: string) => value.replace(/[&<>"]/g, (character) => {
+      const escaped: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" };
+      return escaped[character] ?? character;
+    });
+    const labels = entries.map((entry) => "<article class='label'><strong>" + escapeHtml(product.name) + "</strong><span class='code'>" + escapeHtml(entry.value) + "</span><small>" + escapeHtml(entry.symbology) + " - " + (entry.is_primary ? "Primary" : "Alternate") + "</small><small>" + escapeHtml(product.sku ?? "") + "</small></article>").join("");
+    const printWindow = window.open("", "_blank");
+    if (!printWindow) { setError("Allow pop-ups to print product labels."); return; }
+    const html = "<!doctype html><html><head><title>Product labels</title><style>@page{size:A4;margin:10mm}*{box-sizing:border-box}body{font:12px Arial,sans-serif;margin:0}.sheet{display:grid;grid-template-columns:repeat(3,1fr);gap:3mm}.label{height:32mm;border:1px dashed #aaa;padding:3mm;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2mm;text-align:center;overflow:hidden}.label strong{font-size:11px}.code{font-family:monospace;font-size:15px;font-weight:bold;letter-spacing:1px;overflow-wrap:anywhere}.label small{font-size:8px;color:#444}</style></head><body><main class='sheet'>" + labels + "</main></body></html>";
+    printWindow.document.write(html);
+    printWindow.document.close();
+    printWindow.focus();
+    printWindow.print();
+  }
+
   async function archiveProduct(product: Product) {
     if (!window.confirm("Archive " + product.name + "? It will disappear from new till sales, but existing sale records remain unchanged.")) return;
     setBusy(true); setError("");
@@ -825,7 +842,7 @@ export default function Home() {
             {products.filter((product) => (product.name + " " + (product.sku ?? "") + " " + (product.barcode ?? "")).toLowerCase().includes(catalogueSearch.toLowerCase())).map((product) =>
               <div className="list-row" key={product.id}>
                 <div><b>{product.name}</b><small>{product.sku || "No SKU"} · {product.barcodes?.length ?? (product.barcode ? 1 : 0)} barcode(s) · {product.currency} {(product.unit_price_minor / 100).toFixed(2)} · VAT {product.tax_rate_bps / 100}%</small></div>
-                <span className="actions"><button className="quiet" onClick={() => editProduct(product)} disabled={busy}>Edit</button><button className="quiet danger" onClick={() => void archiveProduct(product)} disabled={busy}>Archive</button></span>
+                <span className="actions"><button className="quiet" onClick={() => editProduct(product)} disabled={busy}>Edit</button><button className="quiet" onClick={() => printProductLabels(product)} disabled={busy}>Print labels</button><button className="quiet danger" onClick={() => void archiveProduct(product)} disabled={busy}>Archive</button></span>
               </div>
             )}
             {!products.length && <p className="muted">No active products yet. Add your first product using the form.</p>}
