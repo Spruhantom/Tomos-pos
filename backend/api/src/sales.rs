@@ -125,6 +125,136 @@ pub async fn get_sumup_payment_status(
 }
 
 #[derive(Debug, Serialize)]
+pub struct ActiveCheckoutLine {
+    pub product_id: String,
+    pub name: String,
+    pub sku: Option<String>,
+    pub quantity: u32,
+    pub unit_price_minor: i64,
+    pub tax_rate_bps: i32,
+}
+
+#[derive(Debug, Serialize)]
+pub struct ActivePaymentAttempt {
+    pub id: String,
+    pub status: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct ActiveCheckoutResponse {
+    pub sale_id: String,
+    pub amount_minor: i64,
+    pub currency: String,
+    pub sale_status: String,
+    pub lines: Vec<ActiveCheckoutLine>,
+    pub payment_attempt: Option<ActivePaymentAttempt>,
+}
+
+#[derive(FromRow)]
+struct ActiveCheckoutRow {
+    id: uuid::Uuid,
+    amount_minor: i64,
+    currency: String,
+    status: String,
+}
+
+#[derive(FromRow)]
+struct ActiveCheckoutLineRow {
+    product_id: uuid::Uuid,
+    product_name: String,
+    product_sku: Option<String>,
+    quantity: i32,
+    unit_price_minor: i64,
+    tax_rate_bps: i32,
+}
+
+#[derive(FromRow)]
+struct ActiveAttemptRow {
+    id: uuid::Uuid,
+    status: String,
+}
+
+/// Recover the current user's most recent unpaid sale after a browser refresh.
+/// Returns immutable server-side line snapshots and the latest payment attempt;
+/// it never creates a new sale or retries a provider request.
+pub async fn get_active_checkout(
+    State(state): State<AuthState>,
+    Extension(context): Extension<AuthContext>,
+) -> Result<Json<Option<ActiveCheckoutResponse>>, StatusCode> {
+    let mut tx = auth::begin_tenant_transaction(&state, &context)
+        .await
+        .map_err(|error| {
+            tracing::error!(%error, "active checkout transaction could not start");
+            StatusCode::INTERNAL_SERVER_ERROR
+        })?;
+
+    let Some(sale) = sqlx::query_as::<_, ActiveCheckoutRow>(
+        "SELECT id, amount_minor, currency, status FROM pos_sales \
+         WHERE created_by = $1 AND status = 'unpaid' \
+         ORDER BY created_at DESC LIMIT 1",
+    )
+    .bind(context.user_id)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(|error| {
+        tracing::error!(%error, "active checkout lookup failed");
+        StatusCode::INTERNAL_SERVER_ERROR
+    })? else {
+        tx.commit().await.map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+        return Ok(Json(None));
+    };
+
+    let line_rows = sqlx::query_as::<_, ActiveCheckoutLineRow>(
+        "SELECT product_id, product_name, product_sku, quantity, unit_price_minor, tax_rate_bps \
+         FROM pos_sale_lines WHERE sale_id = $1 ORDER BY created_at, id",
+    )
+    .bind(sale.id)
+    .fetch_all(&mut *tx)
+    .await
+    .map_err(|error| {
+        tracing::error!(%error, sale_id = %sale.id, "active checkout lines lookup failed");
+        StatusCode::INTERNAL_SERVER_ERROR
+    })?;
+
+    let attempt = sqlx::query_as::<_, ActiveAttemptRow>(
+        "SELECT id, status FROM sumup_payment_attempts \
+         WHERE sale_id = $1 ORDER BY created_at DESC LIMIT 1",
+    )
+    .bind(sale.id)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(|error| {
+        tracing::error!(%error, sale_id = %sale.id, "active checkout payment lookup failed");
+        StatusCode::INTERNAL_SERVER_ERROR
+    })?;
+
+    tx.commit().await.map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+
+    let lines = line_rows.into_iter().map(|line| {
+        Ok(ActiveCheckoutLine {
+            product_id: line.product_id.to_string(),
+            name: line.product_name,
+            sku: line.product_sku,
+            quantity: u32::try_from(line.quantity).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?,
+            unit_price_minor: line.unit_price_minor,
+            tax_rate_bps: line.tax_rate_bps,
+        })
+    }).collect::<Result<Vec<_>, StatusCode>>()?;
+
+    Ok(Json(Some(ActiveCheckoutResponse {
+        sale_id: sale.id.to_string(),
+        amount_minor: sale.amount_minor,
+        currency: sale.currency,
+        sale_status: sale.status,
+        lines,
+        payment_attempt: attempt.map(|item| ActivePaymentAttempt {
+            id: item.id.to_string(),
+            status: item.status,
+        }),
+    })))
+}
+
+#[derive(Debug, Serialize)]
 pub struct PaymentStartedResponse {
     pub sale_id: String,
     pub payment_attempt_id: String,
