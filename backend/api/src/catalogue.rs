@@ -102,7 +102,10 @@ fn gtin_check_digit_is_valid(value: &str) -> bool {
     }
     let digits = value.as_bytes();
     let body = &digits[..digits.len() - 1];
-    let sum: u32 = body.iter().rev().enumerate()
+    let sum: u32 = body
+        .iter()
+        .rev()
+        .enumerate()
         .map(|(index, digit)| u32::from(digit - b'0') * if index % 2 == 0 { 3 } else { 1 })
         .sum();
     ((10 - (sum % 10)) % 10) as u8 == digits[digits.len() - 1] - b'0'
@@ -114,10 +117,18 @@ fn upce_to_upca(value: &str) -> Option<String> {
     }
     let digits = value.as_bytes();
     let number_system = digits[0] as char;
-    if number_system != '0' && number_system != '1' { return None; }
+    if number_system != '0' && number_system != '1' {
+        return None;
+    }
     let body = &value[1..7];
     let expanded = match body.as_bytes()[5] as char {
-        '0'..='2' => format!("{}{}{}0000{}", number_system, &body[..2], &body[5..6], &body[2..5]),
+        '0'..='2' => format!(
+            "{}{}{}0000{}",
+            number_system,
+            &body[..2],
+            &body[5..6],
+            &body[2..5]
+        ),
         '3' => format!("{}{}00000{}", number_system, &body[..3], &body[3..5]),
         '4' => format!("{}{}00000{}", number_system, &body[..4], &body[4..5]),
         _ => format!("{}{}0000{}", number_system, &body[..5], &body[5..6]),
@@ -126,14 +137,18 @@ fn upce_to_upca(value: &str) -> Option<String> {
 }
 
 fn barcode_is_valid(value: &str, symbology: &str) -> bool {
-    if value.is_empty() || value.len() > 128 || value.trim() != value { return false; }
+    if value.is_empty() || value.len() > 128 || value.trim() != value {
+        return false;
+    }
     match symbology {
         "EAN_13" => value.len() == 13 && gtin_check_digit_is_valid(value),
         "EAN_8" => value.len() == 8 && gtin_check_digit_is_valid(value),
         "UPC_A" => value.len() == 12 && gtin_check_digit_is_valid(value),
         "UPC_E" => upce_to_upca(value).is_some_and(|expanded| gtin_check_digit_is_valid(&expanded)),
         "CODE_128" => value.bytes().all(|byte| (32..=126).contains(&byte)),
-        "CODE_39" => value.bytes().all(|byte| b"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ-. $/+%".contains(&byte)),
+        "CODE_39" => value
+            .bytes()
+            .all(|byte| b"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ-. $/+%".contains(&byte)),
         "QR" => value.chars().all(|character| !character.is_control()),
         _ => false,
     }
@@ -153,10 +168,21 @@ fn normalize_barcodes(
     requested: Option<Vec<BarcodeInput>>,
 ) -> Result<Vec<BarcodeInput>, StatusCode> {
     let legacy = clean_optional(legacy_barcode, 128);
-    let mut values = requested.unwrap_or_else(|| legacy.as_ref().map(|value| vec![BarcodeInput {
-        value: value.clone(), symbology: infer_symbology(value), is_primary: true,
-    }]).unwrap_or_default());
-    if values.len() > 20 { return Err(StatusCode::BAD_REQUEST); }
+    let mut values = requested.unwrap_or_else(|| {
+        legacy
+            .as_ref()
+            .map(|value| {
+                vec![BarcodeInput {
+                    value: value.clone(),
+                    symbology: infer_symbology(value),
+                    is_primary: true,
+                }]
+            })
+            .unwrap_or_default()
+    });
+    if values.len() > 20 {
+        return Err(StatusCode::BAD_REQUEST);
+    }
     let mut seen = std::collections::HashSet::new();
     for item in &mut values {
         item.value = item.value.trim().to_string();
@@ -171,7 +197,12 @@ fn normalize_barcodes(
         return Err(StatusCode::BAD_REQUEST);
     }
     if let Some(legacy) = legacy {
-        if values.iter().find(|item| item.is_primary).map(|item| item.value.as_str()) != Some(legacy.as_str()) {
+        if values
+            .iter()
+            .find(|item| item.is_primary)
+            .map(|item| item.value.as_str())
+            != Some(legacy.as_str())
+        {
             return Err(StatusCode::BAD_REQUEST);
         }
     }
@@ -185,7 +216,10 @@ async fn replace_product_barcodes(
     barcodes: &[BarcodeInput],
 ) -> Result<(), sqlx::Error> {
     sqlx::query("DELETE FROM pos_product_barcodes WHERE tenant_id = $1 AND product_id = $2")
-        .bind(tenant_id).bind(product_id).execute(&mut **tx).await?;
+        .bind(tenant_id)
+        .bind(product_id)
+        .execute(&mut **tx)
+        .await?;
     for barcode in barcodes {
         sqlx::query(
             "INSERT INTO pos_product_barcodes (tenant_id, product_id, barcode, symbology, is_primary) \
@@ -207,10 +241,18 @@ async fn load_product_barcodes(
         "SELECT barcode, symbology, is_primary FROM pos_product_barcodes \
          WHERE tenant_id = $1 AND product_id = $2 ORDER BY is_primary DESC, barcode",
     )
-    .bind(tenant_id).bind(product_id).fetch_all(&mut **tx).await?;
-    Ok(rows.into_iter().map(|row| BarcodeResponse {
-        value: row.barcode, symbology: row.symbology, is_primary: row.is_primary,
-    }).collect())
+    .bind(tenant_id)
+    .bind(product_id)
+    .fetch_all(&mut **tx)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|row| BarcodeResponse {
+            value: row.barcode,
+            symbology: row.symbology,
+            is_primary: row.is_primary,
+        })
+        .collect())
 }
 
 
@@ -255,9 +297,13 @@ pub async fn list_products(
 
     let mut response: Vec<ProductResponse> = products.into_iter().map(Into::into).collect();
     for product in &mut response {
-        let product_id = product.id.parse().map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+        let product_id = product
+            .id
+            .parse()
+            .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
         product.barcodes = load_product_barcodes(&mut tx, context.tenant_id, product_id)
-            .await.map_err(|error| {
+            .await
+            .map_err(|error| {
                 tracing::error!(%error, "product barcode lookup failed");
                 StatusCode::INTERNAL_SERVER_ERROR
             })?;
@@ -328,7 +374,10 @@ pub async fn create_product(
         i64::try_from(request.unit_price_minor).map_err(|_| StatusCode::BAD_REQUEST)?;
     let sku = clean_optional(request.sku, 64);
     let barcodes = normalize_barcodes(request.barcode, request.barcodes)?;
-    let barcode = barcodes.iter().find(|item| item.is_primary).map(|item| item.value.clone());
+    let barcode = barcodes
+        .iter()
+        .find(|item| item.is_primary)
+        .map(|item| item.value.clone());
     let description = clean_optional(request.description, 1000);
 
     let mut tx = auth::begin_tenant_transaction(&state, &context)
@@ -367,8 +416,11 @@ pub async fn create_product(
     })?;
 
     replace_product_barcodes(&mut tx, context.tenant_id, product.id, &barcodes)
-        .await.map_err(|error| {
-            if error.as_database_error().is_some_and(|database_error| database_error.is_unique_violation()) {
+        .await
+        .map_err(|error| {
+            if error
+                .as_database_error()
+                .is_some_and(|database_error| database_error.is_unique_violation()) {
                 return StatusCode::CONFLICT;
             }
             tracing::error!(%error, "product barcodes could not be saved");
@@ -400,11 +452,19 @@ pub async fn create_product(
     })?;
 
     let mut response: ProductResponse = product.into();
-    response.barcodes = load_product_barcodes(&mut tx, context.tenant_id, response.id.parse().map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?)
-        .await.map_err(|error| {
-            tracing::error!(%error, "created product barcodes could not be loaded");
-            StatusCode::INTERNAL_SERVER_ERROR
-        })?;
+    response.barcodes = load_product_barcodes(
+        &mut tx,
+        context.tenant_id,
+        response
+            .id
+            .parse()
+            .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?,
+    )
+    .await
+    .map_err(|error| {
+        tracing::error!(%error, "created product barcodes could not be loaded");
+        StatusCode::INTERNAL_SERVER_ERROR
+    })?;
     tx.commit().await.map_err(|error| {
         tracing::error!(%error, "product creation commit failed");
         StatusCode::INTERNAL_SERVER_ERROR
@@ -529,7 +589,8 @@ pub async fn update_product(
 
     let mut response: ProductResponse = product.into();
     response.barcodes = load_product_barcodes(&mut tx, context.tenant_id, product_id)
-        .await.map_err(|error| {
+        .await
+        .map_err(|error| {
             tracing::error!(%error, "updated product barcodes could not be loaded");
             StatusCode::INTERNAL_SERVER_ERROR
         })?;
@@ -615,22 +676,46 @@ mod tests {
 
     #[test]
     fn barcode_normalization_selects_primary_and_rejects_duplicates() {
-        let result = normalize_barcodes(None, Some(vec![
-            BarcodeInput { value: "4006381333931".into(), symbology: "EAN_13".into(), is_primary: false },
-            BarcodeInput { value: "036000291452".into(), symbology: "UPC_A".into(), is_primary: false },
-        ])).expect("valid barcode set");
+        let result = normalize_barcodes(
+            None,
+            Some(vec![
+                BarcodeInput {
+                    value: "4006381333931".into(),
+                    symbology: "EAN_13".into(),
+                    is_primary: false,
+                },
+                BarcodeInput {
+                    value: "036000291452".into(),
+                    symbology: "UPC_A".into(),
+                    is_primary: false,
+                },
+            ]),
+        )
+        .expect("valid barcode set");
         assert_eq!(result.iter().filter(|item| item.is_primary).count(), 1);
         assert!(result[0].is_primary);
-        let duplicate = normalize_barcodes(None, Some(vec![
-            BarcodeInput { value: "ABC".into(), symbology: "CODE_128".into(), is_primary: true },
-            BarcodeInput { value: "ABC".into(), symbology: "CODE_128".into(), is_primary: false },
-        ]));
+        let duplicate = normalize_barcodes(
+            None,
+            Some(vec![
+                BarcodeInput {
+                    value: "ABC".into(),
+                    symbology: "CODE_128".into(),
+                    is_primary: true,
+                },
+                BarcodeInput {
+                    value: "ABC".into(),
+                    symbology: "CODE_128".into(),
+                    is_primary: false,
+                },
+            ]),
+        );
         assert_eq!(duplicate, Err(StatusCode::BAD_REQUEST));
     }
 
     #[test]
     fn legacy_barcode_is_preserved_as_primary_alias() {
-        let result = normalize_barcodes(Some("4006381333931".into()), None).expect("legacy barcode");
+        let result =
+            normalize_barcodes(Some("4006381333931".into()), None).expect("legacy barcode");
         assert_eq!(result.len(), 1);
         assert_eq!(result[0].symbology, "EAN_13");
         assert!(result[0].is_primary);
