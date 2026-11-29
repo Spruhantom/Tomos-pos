@@ -213,7 +213,7 @@ pub(crate) async fn webhook(
     }
 
     let attempt = match sqlx::query_as::<_, AttemptRow>(
-        "SELECT id, client_transaction_id, merchant_code, status \
+        "SELECT id, sale_id, client_transaction_id, merchant_code, status \
          FROM sumup_payment_attempts WHERE id = $1",
     )
     .bind(token_record.attempt_id)
