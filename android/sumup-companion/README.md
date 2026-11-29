@@ -14,13 +14,13 @@ The app is **not yet connected to a TomOS POS sale**. Secure POS-to-companion pa
 
 ## Requirements
 
-- Android SDK 36 and Java 17.
+- Android SDK 37 for compilation (target SDK 36) and Java 17.
 - Android Gradle Plugin 9.2.1 and Kotlin 2.4.0.
 - SumUp merchant or sandbox account.
 - Affiliate Key registered for application ID `com.tomospos.sumupcompanion`.
 - Physical Android device and Solo Lite for Bluetooth acceptance testing.
 
-The SDK requires Android API 26 or later. See the [official Android setup guide](https://developer.sumup.com/terminal-payments/sdks/android/setup/) and [quickstart](https://developer.sumup.com/terminal-payments/sdks/android/quickstart/).
+The SDK requires Android API 26 or later. The project compiles against API 37 because the Compose artifacts pulled in by the current SDK metadata require it; the app target remains API 36. See the [official Android setup guide](https://developer.sumup.com/terminal-payments/sdks/android/setup/) and [quickstart](https://developer.sumup.com/terminal-payments/sdks/android/quickstart/).
 
 ## Local build
 
