@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
+import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ApiError, api } from "@/lib/api";
 
 type User = { id: string; email: string; display_name: string };
@@ -20,6 +20,17 @@ type SumUpPaymentStatus = { sale_id: string; sale_status: string; payment_attemp
 type ActiveCheckout = { sale_id: string; amount_minor: number; currency: string; sale_status: string; lines: Array<{ product_id: string; name: string; sku: string | null; quantity: number; unit_price_minor: number; tax_rate_bps: number }>; payment_attempt: { id: string; status: string } | null };
 type CardReceipt = { sale_id: string; payment_attempt_id: string; amount_minor: number; currency: string };
 type HeldSale = { id: string; title: string; currency: string; net_minor: number; tax_minor: number; amount_minor: number; line_count: number; updated_at: string; lines: Array<{ product_id: string; name: string; sku: string | null; quantity: number; unit_price_minor: number; tax_rate_bps: number; net_minor: number; tax_minor: number; gross_minor: number }> };
+type CameraBarcodeDetector = { detect: (source: HTMLVideoElement) => Promise<Array<{ rawValue: string }>> };
+type CameraBarcodeDetectorConstructor = {
+  new (options?: { formats?: string[] }): CameraBarcodeDetector;
+  getSupportedFormats: () => Promise<string[]>;
+};
+
+declare global {
+  interface Window {
+    BarcodeDetector?: CameraBarcodeDetectorConstructor;
+  }
+}
 
 function errorText(reason: unknown) {
   if (reason instanceof ApiError && reason.status === 401) return "Your session has expired. Sign in again.";
@@ -54,6 +65,13 @@ export default function Home() {
   const [basket, setBasket] = useState<BasketLine[]>([]);
   const [productSearch, setProductSearch] = useState("");
   const [barcodeInput, setBarcodeInput] = useState("");
+  const [cameraOpen, setCameraOpen] = useState(false);
+  const [cameraError, setCameraError] = useState("");
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const cameraStreamRef = useRef<MediaStream | null>(null);
+  const cameraDetectorRef = useRef<CameraBarcodeDetector | null>(null);
+  const cameraActiveRef = useRef(false);
+  const cameraFrameRef = useRef<number | null>(null);
   const [tendered, setTendered] = useState("");
   const [checkoutSaleId, setCheckoutSaleId] = useState("");
   const [pendingSaleLines, setPendingSaleLines] = useState<BasketLine[]>([]);
@@ -229,6 +247,84 @@ export default function Home() {
     setReceipt(null);
     return true;
   }
+
+  function stopCameraScan() {
+    cameraActiveRef.current = false;
+    if (cameraFrameRef.current !== null) {
+      cancelAnimationFrame(cameraFrameRef.current);
+      cameraFrameRef.current = null;
+    }
+    cameraDetectorRef.current = null;
+    cameraStreamRef.current?.getTracks().forEach((track) => track.stop());
+    cameraStreamRef.current = null;
+    if (videoRef.current) videoRef.current.srcObject = null;
+    setCameraOpen(false);
+  }
+
+  async function startCameraScan() {
+    setCameraError("");
+    if (!navigator.mediaDevices?.getUserMedia) {
+      setCameraError("Camera access is unavailable. Use HTTPS (or localhost) and check your browser permissions.");
+      return;
+    }
+    const Detector = window.BarcodeDetector;
+    if (!Detector) {
+      setCameraError("This browser does not support native barcode scanning. Try a current version of Chrome or Edge, or use a USB/Bluetooth scanner.");
+      return;
+    }
+
+    try {
+      const supported = await Detector.getSupportedFormats();
+      const formats = ["ean_13", "ean_8", "upc_a", "upc_e", "code_128", "code_39", "qr_code"].filter((format) => supported.includes(format));
+      if (!formats.length) {
+        setCameraError("This browser cannot scan the supported product barcode formats. Use a USB/Bluetooth scanner instead.");
+        return;
+      }
+      const detector = new Detector({ formats });
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: false,
+        video: { facingMode: { ideal: "environment" } },
+      });
+      cameraStreamRef.current = stream;
+      const video = videoRef.current;
+      if (!video) throw new Error("The camera preview is not available.");
+      video.srcObject = stream;
+      await video.play();
+      cameraDetectorRef.current = detector;
+      cameraActiveRef.current = true;
+      setCameraOpen(true);
+
+      const scanFrame = async () => {
+        if (!cameraActiveRef.current || !videoRef.current || !cameraDetectorRef.current) return;
+        try {
+          if (videoRef.current.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) {
+            const detected = await cameraDetectorRef.current.detect(videoRef.current);
+            const value = detected.find((item) => item.rawValue.trim())?.rawValue;
+            if (value) {
+              stopCameraScan();
+              void scanBarcode(value);
+              return;
+            }
+          }
+        } catch {
+          // Keep the preview running; a transient frame decode error should not stop scanning.
+        }
+        if (cameraActiveRef.current) {
+          cameraFrameRef.current = requestAnimationFrame(() => void scanFrame());
+        }
+      };
+      cameraFrameRef.current = requestAnimationFrame(() => void scanFrame());
+    } catch (reason) {
+      stopCameraScan();
+      setCameraError(errorText(reason));
+    }
+  }
+
+  useEffect(() => () => {
+    cameraActiveRef.current = false;
+    if (cameraFrameRef.current !== null) cancelAnimationFrame(cameraFrameRef.current);
+    cameraStreamRef.current?.getTracks().forEach((track) => track.stop());
+  }, []);
 
   async function scanBarcode(rawBarcode: string) {
     const barcode = rawBarcode.trim();
@@ -570,8 +666,14 @@ export default function Home() {
           </section>
           <section className="panel">
             <div className="pos-heading"><div><p className="eyebrow">PRODUCT CATALOGUE</p><h3>Choose items</h3></div><button className="quiet" onClick={() => void loadProducts()} disabled={busy}>Refresh</button></div>
-            <label className="field"><span>Scan barcode (USB / Bluetooth scanner)</span><input value={barcodeInput} onChange={(event) => setBarcodeInput(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); void scanBarcode(barcodeInput); } }} placeholder="Scan a barcode and press Enter" autoComplete="off" disabled={!!checkoutSaleId} /></label>
-            <p className="fine">Most USB and Bluetooth barcode scanners work in keyboard mode. Configure the scanner to send Enter after each scan.</p>
+            <label className="field"><span>Scan barcode (USB / Bluetooth scanner)</span><input value={barcodeInput} onChange={(event) => setBarcodeInput(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); void scanBarcode(barcodeInput); } }} placeholder="Scan a barcode and press Enter" autoComplete="off" disabled={!!checkoutSaleId || cameraOpen} /></label>
+            <p className="fine">USB and Bluetooth scanners work in keyboard mode. Configure the scanner to send Enter after each scan.</p>
+            <div className="cash-shortcuts">
+              <button className="secondary" type="button" onClick={() => void startCameraScan()} disabled={!!checkoutSaleId || cameraOpen}>Use camera to scan</button>
+              {cameraOpen && <button className="quiet" type="button" onClick={stopCameraScan}>Stop camera</button>}
+            </div>
+            {cameraOpen && <div className="camera-preview"><video ref={videoRef} autoPlay muted playsInline aria-label="Live barcode scanner camera preview" /><p className="fine">Point the camera at a product barcode. Scanning stops after the first detected code.</p></div>}
+            {cameraError && <p className="alert error" role="alert">{cameraError}</p>}
             <Input label="Search products" value={productSearch} onChange={setProductSearch} />
             <div className="product-grid">
               {products.filter((product) => (product.name + " " + (product.sku ?? "") + " " + (product.barcode ?? "")).toLowerCase().includes(productSearch.toLowerCase())).map((product) =>
