@@ -20,7 +20,7 @@ type BasketLine = { product: Product; quantity: number };
 type CashReceipt = { sale_id: string; payment_id: string; amount_minor: number; tendered_minor: number; change_minor: number; currency: string; status: string };
 type SumUpReaderConfig = { enabled: boolean; reader_id: string | null };
 type SumUpPaymentStatus = { sale_id: string; sale_status: string; payment_attempt_id: string; payment_status: string; amount_minor: number; currency: string };
-type ActiveCheckout = { sale_id: string; amount_minor: number; currency: string; sale_status: string; lines: Array<{ product_id: string; name: string; sku: string | null; quantity: number; unit_price_minor: number; tax_rate_bps: number }>; payment_attempt: { id: string; status: string } | null };
+type ActiveCheckout = { sale_id: string; amount_minor: number; currency: string; sale_status: string; location_id: string | null; lines: Array<{ product_id: string; name: string; sku: string | null; quantity: number; unit_price_minor: number; tax_rate_bps: number }>; payment_attempt: { id: string; status: string } | null };
 type CardReceipt = { sale_id: string; payment_attempt_id: string; amount_minor: number; currency: string };
 type HeldSale = { id: string; title: string; currency: string; net_minor: number; tax_minor: number; amount_minor: number; line_count: number; updated_at: string; lines: Array<{ product_id: string; name: string; sku: string | null; quantity: number; unit_price_minor: number; tax_rate_bps: number; net_minor: number; tax_minor: number; gross_minor: number }> };
 type CameraBarcodeDetector = { detect: (source: HTMLVideoElement) => Promise<Array<{ rawValue: string }>> };
@@ -226,6 +226,7 @@ export default function Home() {
       setBasket(snapshots);
       setPendingSaleLines(snapshots);
       setCheckoutSaleId(active.sale_id);
+      if (active.location_id) setPosLocationId(active.location_id);
       setSumupAttemptId(active.payment_attempt?.id ?? "");
       setSumupAttemptStatus(active.payment_attempt?.status ?? "");
       setSumupNeedsReconciliation(active.payment_attempt?.status === "successful");
