@@ -409,7 +409,10 @@ mod tests {
 
     #[test]
     fn product_fields_accept_valid_gbp_values() {
-        assert_eq!(\n            validate_product_fields("USB cable", "GBP", 2_000, 1299),\n            Ok(1299)\n        );
+        assert_eq!(
+            validate_product_fields("USB cable", "GBP", 2_000, 1299),
+            Ok(1299)
+        );
     }
 
     #[test]
