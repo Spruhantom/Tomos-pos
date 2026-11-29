@@ -238,7 +238,6 @@ pub async fn create_product(
     Ok((StatusCode::CREATED, Json(product.into())))
 }
 
-
 #[derive(Debug, Deserialize)]
 pub struct UpdateProductRequest {
     pub sku: Option<String>,
@@ -403,7 +402,6 @@ pub async fn archive_product(
     Ok(StatusCode::NO_CONTENT)
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::validate_product_fields;
@@ -411,7 +409,7 @@ mod tests {
 
     #[test]
     fn product_fields_accept_valid_gbp_values() {
-        assert_eq!(validate_product_fields("USB cable", "GBP", 2_000, 1299), Ok(1299));
+        assert_eq!(\n            validate_product_fields("USB cable", "GBP", 2_000, 1299),\n            Ok(1299)\n        );
     }
 
     #[test]
