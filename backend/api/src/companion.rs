@@ -80,8 +80,6 @@ pub struct RedeemPairingCodeRequest {
 #[derive(Debug, Serialize)]
 pub struct RedeemPairingCodeResponse {
     pub device_id: String,
-    pub tenant_id: String,
-    pub paired_by: String,
     pub label: String,
 }
 
@@ -155,8 +153,6 @@ pub async fn redeem_pairing_code(
     tx.commit().await.map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
     Ok(Json(RedeemPairingCodeResponse {
         device_id: device_id.to_string(),
-        tenant_id: record.tenant_id.to_string(),
-        paired_by: record.created_by.to_string(),
         label: label.to_owned(),
     }))
 }
