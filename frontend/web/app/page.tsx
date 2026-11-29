@@ -26,8 +26,8 @@ function errorText(reason: unknown) {
   return reason instanceof Error ? reason.message : "Something went wrong. Please try again.";
 }
 
-function Input({ label, value, onChange, required = false, type = "text" }: { label: string; value: string; onChange: (value: string) => void; required?: boolean; type?: string }) {
-  return <label className="field"><span>{label}</span><input type={type} value={value} onChange={(event) => onChange(event.target.value)} required={required} /></label>;
+function Input({ label, value, onChange, required = false, type = "text", step, min, max }: { label: string; value: string; onChange: (value: string) => void; required?: boolean; type?: string; step?: string; min?: number; max?: number }) {
+  return <label className="field"><span>{label}</span><input type={type} value={value} onChange={(event) => onChange(event.target.value)} required={required} step={step} min={min} max={max} /></label>;
 }
 
 export default function Home() {
@@ -684,9 +684,9 @@ export default function Home() {
               <Input label="SKU (optional)" value={productForm.sku} onChange={(v) => setProductForm((s) => ({ ...s, sku: v }))} />
               <Input label="Barcode (optional)" value={productForm.barcode} onChange={(v) => setProductForm((s) => ({ ...s, barcode: v }))} />
               <label className="field"><span>Description (optional)</span><textarea rows={3} value={productForm.description} onChange={(event) => setProductForm((s) => ({ ...s, description: event.target.value }))} maxLength={1000} /></label>
-              <Input label="Unit price" type="number" value={productForm.price} onChange={(v) => setProductForm((s) => ({ ...s, price: v }))} required />
+              <Input label="Unit price" type="number" step="0.01" min={0} value={productForm.price} onChange={(v) => setProductForm((s) => ({ ...s, price: v }))} required />
               <Input label="Currency (ISO 4217)" value={productForm.currency} onChange={(v) => setProductForm((s) => ({ ...s, currency: v.toUpperCase() }))} required />
-              <Input label="VAT rate (%)" type="number" value={productForm.taxRate} onChange={(v) => setProductForm((s) => ({ ...s, taxRate: v }))} required />
+              <Input label="VAT rate (%)" type="number" step="0.01" min={0} max={100} value={productForm.taxRate} onChange={(v) => setProductForm((s) => ({ ...s, taxRate: v }))} required />
               <div className="pos-actions"><button className="primary" disabled={busy}>{busy ? "Saving…" : editingProductId ? "Save changes" : "Create product"}</button>{editingProductId && <button className="quiet" type="button" onClick={() => { setEditingProductId(""); setProductForm({ name: "", sku: "", barcode: "", description: "", price: "", currency: selectedBusiness?.currency_code ?? "GBP", taxRate: "20" }); }}>Cancel edit</button>}</div>
             </form>
             <p className="fine">SKU and barcode values must be unique within this workspace. Existing completed sales keep their original product snapshots.</p>
