@@ -305,6 +305,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             post(companion::redeem_pairing_code),
         )
         .route(
+            "/api/v1/companion/session",
+            get(companion::authenticate_device),
+        )
+        .route(
             "/api/v1/companion/pairing-codes",
             post(companion::create_pairing_code)
                 .route_layer(from_fn_with_state(
