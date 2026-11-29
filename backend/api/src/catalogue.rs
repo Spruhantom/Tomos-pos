@@ -292,10 +292,11 @@ pub async fn update_product(
         })?;
 
     let product = sqlx::query_as::<_, ProductRow>(
-        "UPDATE pos_products SET sku = $3, barcode = $4, name = $5, description = $6, \\
-         unit_price_minor = $7, currency = $8, tax_rate_bps = $9, updated_at = now() \\
-         WHERE tenant_id = $1 AND id = $2 AND is_active = TRUE \\
-         RETURNING id, sku, barcode, name, description, unit_price_minor, currency, tax_rate_bps, is_active",
+        r#"UPDATE pos_products
+           SET sku = $3, barcode = $4, name = $5, description = $6,
+               unit_price_minor = $7, currency = $8, tax_rate_bps = $9, updated_at = now()
+           WHERE tenant_id = $1 AND id = $2 AND is_active = TRUE
+           RETURNING id, sku, barcode, name, description, unit_price_minor, currency, tax_rate_bps, is_active"#,
     )
     .bind(context.tenant_id)
     .bind(product_id)
@@ -363,8 +364,10 @@ pub async fn archive_product(
         })?;
 
     let archived = sqlx::query_scalar::<_, uuid::Uuid>(
-        "UPDATE pos_products SET is_active = FALSE, updated_at = now() \\
-         WHERE tenant_id = $1 AND id = $2 AND is_active = TRUE RETURNING id",
+        r#"UPDATE pos_products
+           SET is_active = FALSE, updated_at = now()
+           WHERE tenant_id = $1 AND id = $2 AND is_active = TRUE
+           RETURNING id"#,
     )
     .bind(context.tenant_id)
     .bind(product_id)
