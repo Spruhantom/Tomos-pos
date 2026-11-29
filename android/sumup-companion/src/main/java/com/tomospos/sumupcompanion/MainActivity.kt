@@ -44,12 +44,13 @@ class MainActivity : ComponentActivity() {
         when (code) {
             SumUpAPI.Response.ResultCode.SUCCESSFUL -> {
                 val transactionCode = data?.getStringExtra(SumUpAPI.Response.TX_CODE).orEmpty()
+                clearPendingTransactionId()
                 updateStatus("SumUp reports payment successful. Transaction: $transactionCode")
             }
             SumUpAPI.Response.ResultCode.ERROR_UNKNOWN_TRANSACTION_STATUS ->
-                updateStatus("Payment status is unknown. Do not retry or take another payment until it is reconciled in SumUp.")
+                updateStatus("Payment status is unknown. Attempt ${pendingTransactionId().orEmpty()} is saved. Do not retry until it is reconciled in SumUp.")
             else -> updateStatus(
-                "Payment was not confirmed. " +
+                "Payment was not confirmed. Attempt ${pendingTransactionId().orEmpty()} remains locked until its status is reconciled. " +
                     data?.getStringExtra(SumUpAPI.Response.MESSAGE).orEmpty()
             )
         }
@@ -135,13 +136,41 @@ class MainActivity : ComponentActivity() {
     private fun isMerchantLoggedIn(): Boolean = SumUpAPI.getCurrentMerchant() != null
 
     private fun refreshReaderStatus() {
+        val pending = pendingTransactionId()
+        if (pending != null) {
+            updateStatus("Unreconciled payment attempt $pending. Do not start another payment until you have checked its status in SumUp.")
+            return
+        }
         val connected = runCatching { SumUpAPI.isCardReaderConnected() }.getOrDefault(false)
         updateStatus(if (connected) "SumUp reader connected." else "No reader connection detected. Sign in and pair your Solo Lite.")
+    }
+
+    private fun pendingTransactionId(): String? =
+        getSharedPreferences("sumup_companion_payments", MODE_PRIVATE)
+            .getString("pending_foreign_transaction_id", null)
+
+    private fun savePendingTransactionId(id: String) {
+        getSharedPreferences("sumup_companion_payments", MODE_PRIVATE)
+            .edit()
+            .putString("pending_foreign_transaction_id", id)
+            .apply()
+    }
+
+    private fun clearPendingTransactionId() {
+        getSharedPreferences("sumup_companion_payments", MODE_PRIVATE)
+            .edit()
+            .remove("pending_foreign_transaction_id")
+            .apply()
     }
 
     private fun startSandboxCheckout() {
         if (!BuildConfig.SANDBOX_CHECKOUT_ENABLED) {
             updateStatus("Sandbox checkout is disabled in this build.")
+            return
+        }
+        val unresolvedAttempt = pendingTransactionId()
+        if (unresolvedAttempt != null) {
+            updateStatus("Payment attempt $unresolvedAttempt is still unresolved. Reconcile it in SumUp before retrying.")
             return
         }
         if (!sandboxAcknowledgement.isChecked) {
@@ -173,12 +202,14 @@ class MainActivity : ComponentActivity() {
             updateStatus("Unsupported payment currency configured in this build.")
             return
         }
+        val foreignTransactionId = UUID.randomUUID().toString()
         val payment = SumUpPayment.builder()
             .total(value)
             .currency(currency)
-            .foreignTransactionId(UUID.randomUUID().toString())
+            .foreignTransactionId(foreignTransactionId)
             .configureRetryPolicy(2_000, 60_000, true)
             .build()
+        savePendingTransactionId(foreignTransactionId)
         updateStatus("Starting sandbox checkout on the Solo Lite…")
         checkoutLauncher.launch(payment)
     }
