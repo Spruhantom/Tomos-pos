@@ -6,7 +6,7 @@ val sandboxCheckoutEnabled = providers.gradleProperty("TOMOS_SANDBOX_CHECKOUT").
 val paymentCurrency = providers.gradleProperty("TOMOS_PAYMENT_CURRENCY").orElse("GBP")
 android {
     namespace = "com.tomospos.sumupcompanion"
-    compileSdk = 36
+    compileSdk = 37
     defaultConfig {
         applicationId = "com.tomospos.sumupcompanion"
         minSdk = 26
