@@ -117,9 +117,9 @@ fn upce_to_upca(value: &str) -> Option<String> {
     if number_system != '0' && number_system != '1' { return None; }
     let body = &value[1..7];
     let expanded = match body.as_bytes()[5] as char {
-        '0'..='2' => format!("{}{}00{}0000", number_system, &body[..2], &body[2..5]),
-        '3' => format!("{}{}00{}000", number_system, &body[..3], &body[3..5]),
-        '4' => format!("{}{}0{}0000", number_system, &body[..4], &body[4..5]),
+        '0'..='2' => format!("{}{}{}0000{}", number_system, &body[..2], &body[5..6], &body[2..5]),
+        '3' => format!("{}{}00000{}", number_system, &body[..3], &body[3..5]),
+        '4' => format!("{}{}00000{}", number_system, &body[..4], &body[4..5]),
         _ => format!("{}{}0000{}", number_system, &body[..5], &body[5..6]),
     };
     (expanded.len() == 11).then(|| format!("{expanded}{}", &value[7..8]))
@@ -524,11 +524,6 @@ pub async fn update_product(
     .await
     .map_err(|error| {
         tracing::error!(%error, "product update audit event failed");
-        StatusCode::INTERNAL_SERVER_ERROR
-    })?;
-
-    tx.commit().await.map_err(|error| {
-        tracing::error!(%error, "product update commit failed");
         StatusCode::INTERNAL_SERVER_ERROR
     })?;
 
