@@ -16,8 +16,8 @@ type Product = { id: string; sku: string | null; name: string; unit_price_minor:
 type BasketLine = { product: Product; quantity: number };
 type CashReceipt = { sale_id: string; payment_id: string; amount_minor: number; tendered_minor: number; change_minor: number; currency: string; status: string };
 type SumUpReaderConfig = { enabled: boolean; reader_id: string | null };
-type SumUpPaymentStatus = { sale_id: string; sale_status: string; payment_attempt_id: string; payment_status: string };
-type CardReceipt = { sale_id: string; amount_minor: number; currency: string };
+type SumUpPaymentStatus = { sale_id: string; sale_status: string; payment_attempt_id: string; payment_status: string; amount_minor: number; currency: string };
+type CardReceipt = { sale_id: string; payment_attempt_id: string; amount_minor: number; currency: string };
 type HeldSale = { id: string; title: string; currency: string; net_minor: number; tax_minor: number; amount_minor: number; line_count: number; updated_at: string; lines: Array<{ product_id: string; name: string; sku: string | null; quantity: number; unit_price_minor: number; tax_rate_bps: number; net_minor: number; tax_minor: number; gross_minor: number }> };
 
 function errorText(reason: unknown) {
@@ -271,7 +271,7 @@ export default function Home() {
       if (status.payment_status === "successful" && status.sale_status === "paid") {
         const lines = pendingSaleLines.length ? pendingSaleLines : basket;
         setReceiptLines(lines);
-        setCardReceipt({ sale_id: status.sale_id, amount_minor: basketTotal, currency: basketCurrency });
+        setCardReceipt({ sale_id: status.sale_id, payment_attempt_id: status.payment_attempt_id, amount_minor: status.amount_minor, currency: status.currency });
         if (resumedHeldSaleId) {
           try { await api("held-sales/" + resumedHeldSaleId, { method: "DELETE", tenantId }); await loadHeldSales(); }
           catch { setNotice("Card payment confirmed. The held basket could not be removed automatically; delete it from Saved for later."); }
@@ -530,7 +530,7 @@ export default function Home() {
             <p>Sale {cardReceipt.sale_id}</p>
             {receiptLines.map((line) => <div className="list-row" key={line.product.id}><span>{line.quantity} × {line.product.name}</span><b>{formatMoney(line.product.unit_price_minor * line.quantity, cardReceipt.currency)}</b></div>)}
             <div className="receipt-amount"><span>Total</span><b>{formatMoney(cardReceipt.amount_minor, cardReceipt.currency)}</b></div>
-            <p className="fine">Payment method: SumUp Solo · Attempt: {sumupAttemptId || "confirmed"}</p>
+            <p className="fine">Payment method: SumUp Solo · Attempt: {cardReceipt.payment_attempt_id}</p>
             <button className="secondary" onClick={() => window.print()}>Print receipt</button>
           </section>}
           {receipt && <section className="panel receipt-panel">
