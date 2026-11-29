@@ -26,10 +26,10 @@ Provide one configurable platform for point of sale and business operations acro
 Product and service search, barcode input and scanning (USB/Bluetooth keyboard-wedge scanners plus camera scanning in browsers that support the native BarcodeDetector API), categories, basket, quantity changes, discounts, customer assignment, tax calculation, held sales, split tender, receipts, exchanges, refunds, till sessions, cash movements and end-of-day reconciliation.
 
 ### 2. Catalogue
-Products, services, SKUs, barcodes, categories, variants, bundles, cost and selling prices, tax categories, images, serial/IMEI tracking and effective-dated price lists. Product records can be created, edited and archived; SKU and the initial single barcode are unique within each tenant.
+Products, services, SKUs, barcodes, categories, variants, bundles, cost and selling prices, tax categories, images, serial/IMEI tracking and effective-dated price lists. Product records can be created, edited and archived; each product supports up to 20 tenant-unique barcodes with a selected primary barcode. EAN/UPC check digits and Code 39 character sets are validated. Printable A4 label sheets show the product, barcode value and symbology.
 
 ### 3. Inventory and purchasing
-Per-location stock, stock movements, counts, adjustments, transfers, reorder levels, suppliers, purchase orders, goods received, supplier invoices and valuation methods.
+Per-location stock, immutable stock movements, stocktake sessions and count variances, adjustments, transfers, reorder levels, suppliers, purchase orders, goods received, supplier invoices and valuation methods. The initial stocktake workflow snapshots expected stock, requires a physical count for every listed product and posts variance movements atomically on completion.
 
 ### 4. Payments
 Cash, card terminal, bank transfer and payment links. A provider adapter interface isolates provider-specific APIs. Payment states include initiated, pending, authorised, captured, failed, cancelled, refunded and partially refunded. Do not store PAN or CVV. Webhook events require signature validation and idempotent processing.

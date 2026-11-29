@@ -11,8 +11,11 @@ type Member = { membership_id: string; email: string; display_name: string; stat
 type Invitation = { id: string; email: string; expires_at: string; status: string };
 type Role = { id: string; key: string; display_name: string; is_system: boolean; permissions: string[] };
 type Permission = { key: string; description: string };
-type Section = "overview" | "pos" | "catalogue" | "business" | "staff" | "roles";
-type Product = { id: string; barcode?: string | null; sku: string | null; name: string; description?: string | null; unit_price_minor: number; currency: string; tax_rate_bps: number; is_active: boolean };
+type Section = "overview" | "pos" | "catalogue" | "inventory" | "business" | "staff" | "roles";
+type ProductBarcode = { value: string; symbology: string; is_primary: boolean };
+type Product = { id: string; barcode?: string | null; barcodes?: ProductBarcode[]; sku: string | null; name: string; description?: string | null; unit_price_minor: number; currency: string; tax_rate_bps: number; is_active: boolean };
+type StockCountLine = { product_id: string; product_name: string; sku: string | null; barcode: string | null; expected_quantity: string; counted_quantity: string | null };
+type StockCount = { id: string; location_id: string; status: string; lines: StockCountLine[] };
 type BasketLine = { product: Product; quantity: number };
 type CashReceipt = { sale_id: string; payment_id: string; amount_minor: number; tendered_minor: number; change_minor: number; currency: string; status: string };
 type SumUpReaderConfig = { enabled: boolean; reader_id: string | null };
@@ -57,6 +60,9 @@ export default function Home() {
   const [editingProductId, setEditingProductId] = useState("");
   const [productForm, setProductForm] = useState({ name: "", sku: "", barcode: "", description: "", price: "", currency: "GBP", taxRate: "20" });
   const [catalogueSearch, setCatalogueSearch] = useState("");
+  const [barcodeEntries, setBarcodeEntries] = useState<ProductBarcode[]>([{ value: "", symbology: "EAN_13", is_primary: true }]);
+  const [stockLocationId, setStockLocationId] = useState("");
+  const [stockCount, setStockCount] = useState<StockCount | null>(null);
   const [heldSales, setHeldSales] = useState<HeldSale[]>([]);
   const [sumupConfig, setSumupConfig] = useState<SumUpReaderConfig>({ enabled: false, reader_id: null });
   const [sumupAttemptStatus, setSumupAttemptStatus] = useState("");
@@ -344,7 +350,7 @@ export default function Home() {
       // Ask the tenant-scoped API for an exact barcode match so scanning is
       // not limited to the first page of products loaded into the till.
       const matches = await api<Product[]>("products?q=" + encodeURIComponent(barcode), { tenantId });
-      const product = matches.find((item) => item.barcode?.trim() === barcode);
+      const product = matches.find((item) => item.barcode?.trim() === barcode || item.barcodes?.some((entry) => entry.value.trim() === barcode));
       if (!product) {
         setProductSearch(barcode);
         setError("No product matches barcode " + barcode + ". Check the barcode or add it to the product catalogue.");
@@ -553,7 +559,8 @@ export default function Home() {
       const body = {
         name: productForm.name.trim(),
         sku: productForm.sku.trim() || null,
-        barcode: productForm.barcode.trim() || null,
+        barcode: barcodeEntries.find((entry) => entry.is_primary && entry.value.trim())?.value.trim() || null,
+        barcodes: barcodeEntries.filter((entry) => entry.value.trim()).map((entry) => ({ ...entry, value: entry.value.trim() })),
         description: productForm.description.trim() || null,
         unit_price_minor: Math.round(price * 100),
         currency: productForm.currency.toUpperCase(),
@@ -565,6 +572,7 @@ export default function Home() {
       const wasEditing = Boolean(editingProductId);
       setEditingProductId("");
       setProductForm({ name: "", sku: "", barcode: "", description: "", price: "", currency: selectedBusiness?.currency_code ?? "GBP", taxRate: "20" });
+      setBarcodeEntries([{ value: "", symbology: "EAN_13", is_primary: true }]);
       await loadProducts();
       setNotice(wasEditing ? "Product updated." : "Product created.");
     } catch (reason) { setError(reason instanceof ApiError && reason.status === 409 ? "That SKU or barcode is already assigned to another product in this workspace." : errorText(reason)); }
@@ -578,7 +586,74 @@ export default function Home() {
       description: product.description ?? "", price: (product.unit_price_minor / 100).toFixed(2),
       currency: product.currency, taxRate: (product.tax_rate_bps / 100).toString(),
     });
+    setBarcodeEntries(product.barcodes?.length ? product.barcodes : product.barcode ? [{ value: product.barcode, symbology: "CODE_128", is_primary: true }] : [{ value: "", symbology: "EAN_13", is_primary: true }]);
     setError(""); setNotice("");
+  }
+
+  async function startStockCount() {
+    if (!stockLocationId || busy) return;
+    setBusy(true); setError(""); setNotice("");
+    try {
+      const result = await api<StockCount>("stock/counts", { method: "POST", tenantId, body: { location_id: stockLocationId } });
+      setStockCount(result);
+      setNotice("Stocktake started. Enter the physical quantity for every listed product.");
+    } catch (reason) { setError(errorText(reason)); }
+    finally { setBusy(false); }
+  }
+
+  async function saveStockCount() {
+    if (!stockCount || busy) return;
+    if (stockCount.lines.some((line) => line.counted_quantity === null || line.counted_quantity.trim() === "")) {
+      setError("Enter a counted quantity for every product before saving the stocktake.");
+      return;
+    }
+    setBusy(true); setError("");
+    try {
+      const result = await api<StockCount>("stock/counts/" + stockCount.id + "/lines", {
+        method: "PUT", tenantId,
+        body: { lines: stockCount.lines.map((line) => ({ product_id: line.product_id, counted_quantity: line.counted_quantity })) },
+      });
+      setStockCount(result);
+      setNotice("Stocktake counts saved.");
+    } catch (reason) { setError(errorText(reason)); }
+    finally { setBusy(false); }
+  }
+
+  async function completeStockCount() {
+    if (!stockCount || busy) return;
+    if (stockCount.lines.some((line) => line.counted_quantity === null || line.counted_quantity.trim() === "")) {
+      setError("Enter and save every counted quantity before completing the stocktake.");
+      return;
+    }
+    if (!window.confirm("Complete this stocktake and post the stock variances to the immutable movement ledger?")) return;
+    setBusy(true); setError("");
+    try {
+      await api<StockCount>("stock/counts/" + stockCount.id + "/lines", {
+        method: "PUT", tenantId,
+        body: { lines: stockCount.lines.map((line) => ({ product_id: line.product_id, counted_quantity: line.counted_quantity })) },
+      });
+      const result = await api<StockCount>("stock/counts/" + stockCount.id + "/complete", { method: "POST", tenantId });
+      setStockCount(result);
+      setNotice("Stocktake completed. Variances have been recorded as stock movements.");
+    } catch (reason) { setError(errorText(reason)); }
+    finally { setBusy(false); }
+  }
+
+  function printProductLabels(product: Product) {
+    const entries = product.barcodes?.length ? product.barcodes : product.barcode ? [{ value: product.barcode, symbology: "CODE_128", is_primary: true }] : [];
+    if (!entries.length) { setError("Add at least one barcode before printing labels."); return; }
+    const escapeHtml = (value: string) => value.replace(/[&<>"]/g, (character) => {
+      const escaped: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" };
+      return escaped[character] ?? character;
+    });
+    const labels = entries.map((entry) => "<article class='label'><strong>" + escapeHtml(product.name) + "</strong><span class='code'>" + escapeHtml(entry.value) + "</span><small>" + escapeHtml(entry.symbology) + " - " + (entry.is_primary ? "Primary" : "Alternate") + "</small><small>" + escapeHtml(product.sku ?? "") + "</small></article>").join("");
+    const printWindow = window.open("", "_blank");
+    if (!printWindow) { setError("Allow pop-ups to print product labels."); return; }
+    const html = "<!doctype html><html><head><title>Product labels</title><style>@page{size:A4;margin:10mm}*{box-sizing:border-box}body{font:12px Arial,sans-serif;margin:0}.sheet{display:grid;grid-template-columns:repeat(3,1fr);gap:3mm}.label{height:32mm;border:1px dashed #aaa;padding:3mm;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2mm;text-align:center;overflow:hidden}.label strong{font-size:11px}.code{font-family:monospace;font-size:15px;font-weight:bold;letter-spacing:1px;overflow-wrap:anywhere}.label small{font-size:8px;color:#444}</style></head><body><main class='sheet'>" + labels + "</main></body></html>";
+    printWindow.document.write(html);
+    printWindow.document.close();
+    printWindow.focus();
+    printWindow.print();
   }
 
   async function archiveProduct(product: Product) {
@@ -686,7 +761,7 @@ export default function Home() {
   </section></main>;
 
   const nav: { id: Section; label: string }[] = [
-    { id: "overview", label: "Overview" }, { id: "pos", label: "Till / checkout" }, { id: "catalogue", label: "Product catalogue" }, { id: "business", label: "Business & locations" },
+    { id: "overview", label: "Overview" }, { id: "pos", label: "Till / checkout" }, { id: "catalogue", label: "Product catalogue" }, { id: "inventory", label: "Stocktaking" }, { id: "business", label: "Business & locations" },
     { id: "staff", label: "Staff" }, { id: "roles", label: "Roles & permissions" },
   ];
 
@@ -742,7 +817,7 @@ export default function Home() {
             {cameraError && <p className="alert error" role="alert">{cameraError}</p>}
             <Input label="Search products" value={productSearch} onChange={setProductSearch} />
             <div className="product-grid">
-              {products.filter((product) => (product.name + " " + (product.sku ?? "") + " " + (product.barcode ?? "")).toLowerCase().includes(productSearch.toLowerCase())).map((product) =>
+              {products.filter((product) => (product.name + " " + (product.sku ?? "") + " " + (product.barcode ?? "") + " " + (product.barcodes ?? []).map((entry) => entry.value).join(" ")).toLowerCase().includes(productSearch.toLowerCase())).map((product) =>
                 <button className="product-tile" key={product.id} onClick={() => addToBasket(product)} disabled={busy || !!checkoutSaleId}>
                   <b>{product.name}</b><small>{product.sku || "No SKU"}{product.barcode ? " · " + product.barcode : ""} · {product.tax_rate_bps / 100}% VAT</small><strong>{formatMoney(product.unit_price_minor, product.currency)}</strong>
                 </button>
@@ -795,25 +870,61 @@ export default function Home() {
             <form className="stack" onSubmit={saveProduct}>
               <Input label="Product name" value={productForm.name} onChange={(v) => setProductForm((s) => ({ ...s, name: v }))} required />
               <Input label="SKU (optional)" value={productForm.sku} onChange={(v) => setProductForm((s) => ({ ...s, sku: v }))} />
-              <Input label="Barcode (optional)" value={productForm.barcode} onChange={(v) => setProductForm((s) => ({ ...s, barcode: v }))} />
+              <div className="stack">
+                <div className="pos-heading"><b>Product barcodes</b><button className="quiet" type="button" onClick={() => setBarcodeEntries((old) => [...old, { value: "", symbology: "EAN_13", is_primary: old.length === 0 }])}>Add barcode</button></div>
+                {barcodeEntries.map((entry, index) => <div className="stack divider" key={index}>
+                  <Input label={"Barcode " + (index + 1)} value={entry.value} onChange={(value) => setBarcodeEntries((old) => old.map((item, i) => i === index ? { ...item, value } : item))} />
+                  <label className="field"><span>Barcode format</span><select value={entry.symbology} onChange={(event) => setBarcodeEntries((old) => old.map((item, i) => i === index ? { ...item, symbology: event.target.value } : item))}>
+                    <option value="EAN_13">EAN-13</option><option value="EAN_8">EAN-8</option><option value="UPC_A">UPC-A</option><option value="UPC_E">UPC-E</option><option value="CODE_128">Code 128</option><option value="CODE_39">Code 39</option><option value="QR">QR</option>
+                  </select></label>
+                  <label className="check"><input type="radio" name="primary-barcode" checked={entry.is_primary} onChange={() => setBarcodeEntries((old) => old.map((item, i) => ({ ...item, is_primary: i === index })))} /><span>Primary barcode</span></label>
+                  {barcodeEntries.length > 1 && <button className="quiet danger" type="button" onClick={() => setBarcodeEntries((old) => { const next = old.filter((_, i) => i !== index); if (!next.some((item) => item.is_primary) && next.length) next[0] = { ...next[0], is_primary: true }; return next; })}>Remove barcode</button>}
+                </div>)}
+              </div>
               <label className="field"><span>Description (optional)</span><textarea rows={3} value={productForm.description} onChange={(event) => setProductForm((s) => ({ ...s, description: event.target.value }))} maxLength={1000} /></label>
               <Input label="Unit price" type="number" step="0.01" min={0} value={productForm.price} onChange={(v) => setProductForm((s) => ({ ...s, price: v }))} required />
               <Input label="Currency (ISO 4217)" value={productForm.currency} onChange={(v) => setProductForm((s) => ({ ...s, currency: v.toUpperCase() }))} required />
               <Input label="VAT rate (%)" type="number" step="0.01" min={0} max={100} value={productForm.taxRate} onChange={(v) => setProductForm((s) => ({ ...s, taxRate: v }))} required />
               <div className="pos-actions"><button className="primary" disabled={busy}>{busy ? "Saving…" : editingProductId ? "Save changes" : "Create product"}</button>{editingProductId && <button className="quiet" type="button" onClick={() => { setEditingProductId(""); setProductForm({ name: "", sku: "", barcode: "", description: "", price: "", currency: selectedBusiness?.currency_code ?? "GBP", taxRate: "20" }); }}>Cancel edit</button>}</div>
             </form>
-            <p className="fine">SKU and barcode values must be unique within this workspace. Existing completed sales keep their original product snapshots.</p>
+            <p className="fine">Each product can have up to 20 barcodes. EAN/UPC check digits and Code 39 character rules are checked by the API; barcodes must be unique within this workspace.</p>
           </section>
           <section className="panel">
             <div className="pos-heading"><div><p className="eyebrow">ACTIVE PRODUCTS</p><h3>Catalogue</h3></div><button className="quiet" onClick={() => void loadProducts()} disabled={busy}>Refresh</button></div>
             <Input label="Search name, SKU or barcode" value={catalogueSearch} onChange={setCatalogueSearch} />
             {products.filter((product) => (product.name + " " + (product.sku ?? "") + " " + (product.barcode ?? "")).toLowerCase().includes(catalogueSearch.toLowerCase())).map((product) =>
               <div className="list-row" key={product.id}>
-                <div><b>{product.name}</b><small>{product.sku || "No SKU"} · {product.barcode || "No barcode"} · {product.currency} {(product.unit_price_minor / 100).toFixed(2)} · VAT {product.tax_rate_bps / 100}%</small></div>
-                <span className="actions"><button className="quiet" onClick={() => editProduct(product)} disabled={busy}>Edit</button><button className="quiet danger" onClick={() => void archiveProduct(product)} disabled={busy}>Archive</button></span>
+                <div><b>{product.name}</b><small>{product.sku || "No SKU"} · {product.barcodes?.length ?? (product.barcode ? 1 : 0)} barcode(s) · {product.currency} {(product.unit_price_minor / 100).toFixed(2)} · VAT {product.tax_rate_bps / 100}%</small></div>
+                <span className="actions"><button className="quiet" onClick={() => editProduct(product)} disabled={busy}>Edit</button><button className="quiet" onClick={() => printProductLabels(product)} disabled={busy}>Print labels</button><button className="quiet danger" onClick={() => void archiveProduct(product)} disabled={busy}>Archive</button></span>
               </div>
             )}
             {!products.length && <p className="muted">No active products yet. Add your first product using the form.</p>}
+          </section>
+        </div>}
+
+        {section === "inventory" && <div className="columns">
+          <section className="panel">
+            <p className="eyebrow">INVENTORY CONTROL</p><h3>Start a stocktake</h3>
+            <p className="muted">Choose a business location. TomOS POS snapshots expected stock, then records counted quantities and posts any variance as an immutable movement when completed.</p>
+            <label className="field"><span>Stock location</span><select value={stockLocationId} onChange={(event) => setStockLocationId(event.target.value)}>
+              <option value="">Choose a location</option>
+              {locations.filter((location) => location.is_active).map((location) => <option key={location.id} value={location.id}>{location.name}</option>)}
+            </select></label>
+            <button className="primary" onClick={() => void startStockCount()} disabled={busy || !stockLocationId}>Start stocktake</button>
+          </section>
+          <section className="panel">
+            <p className="eyebrow">ACTIVE STOCKTAKE</p><h3>{stockCount ? "Count " + stockCount.id.slice(0, 8) : "No stocktake selected"}</h3>
+            {stockCount && <>
+              <p className="fine">Status: {stockCount.status} · {stockCount.lines.length} products · Location {locations.find((location) => location.id === stockCount.location_id)?.name ?? stockCount.location_id}</p>
+              <div className="stack">
+                {stockCount.lines.map((line) => <div className="list-row" key={line.product_id}>
+                  <div><b>{line.product_name}</b><small>{line.sku || "No SKU"} · Expected {line.expected_quantity} · {line.barcode || "No primary barcode"}</small></div>
+                  <label className="field"><span>Counted</span><input type="number" min="0" step="0.001" value={line.counted_quantity ?? ""} disabled={busy || stockCount.status !== "open"} onChange={(event) => setStockCount((old) => old ? { ...old, lines: old.lines.map((item) => item.product_id === line.product_id ? { ...item, counted_quantity: event.target.value } : item) } : old)} /></label>
+                </div>)}
+                {!stockCount.lines.length && <p className="muted">There are no active products to count at this location.</p>}
+              </div>
+              {stockCount.status === "open" && <div className="pos-actions"><button className="secondary" onClick={() => void saveStockCount()} disabled={busy || !stockCount.lines.length}>Save counts</button><button className="primary" onClick={() => void completeStockCount()} disabled={busy || !stockCount.lines.length}>Complete stocktake</button></div>}
+            </>}
           </section>
         </div>}
 

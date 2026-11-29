@@ -54,6 +54,10 @@ async fn migrations_create_identity_schema_and_tenant_policies() {
         "pos_cash_payments",
         "pos_held_sales",
         "pos_held_sale_lines",
+        "pos_product_barcodes",
+        "pos_stock_movements",
+        "pos_stock_counts",
+        "pos_stock_count_lines",
     ] {
         let exists: bool =
             sqlx::query_scalar("SELECT to_regclass(format('public.%I', $1)) IS NOT NULL")
@@ -82,12 +86,16 @@ async fn migrations_create_identity_schema_and_tenant_policies() {
         "pos_cash_payments",
         "pos_held_sales",
         "pos_held_sale_lines",
+        "pos_product_barcodes",
+        "pos_stock_movements",
+        "pos_stock_counts",
+        "pos_stock_count_lines",
     ])
     .fetch_one(&pool)
     .await
     .expect("row-level security metadata query should succeed");
 
-    assert_eq!(protected_tables, 12, "tenant-owned tables must enable RLS");
+    assert_eq!(protected_tables, 16, "tenant-owned tables must enable RLS");
 
     pool.close().await;
 }
@@ -115,7 +123,8 @@ async fn row_level_security_hides_other_tenants_from_runtime_role() {
 
     sqlx::query(
         "GRANT SELECT ON tenants, businesses, business_locations, tenant_memberships, audit_events, \
-         pos_sales, pos_products, pos_sale_lines, pos_cash_payments, pos_held_sales, pos_held_sale_lines, sumup_payment_attempts TO tomos_pos_rls_test",
+         pos_sales, pos_products, pos_sale_lines, pos_cash_payments, pos_held_sales, pos_held_sale_lines, sumup_payment_attempts, pos_product_barcodes, \
+         pos_stock_movements, pos_stock_counts, pos_stock_count_lines TO tomos_pos_rls_test",
     )
     .execute(&pool)
     .await
@@ -210,6 +219,17 @@ async fn row_level_security_hides_other_tenants_from_runtime_role() {
         .fetch_one(&pool)
         .await
         .expect("tenant product should be created");
+
+        sqlx::query(
+            "INSERT INTO pos_product_barcodes (tenant_id, product_id, barcode, symbology, is_primary) \
+             VALUES ($1, $2, $3, 'CODE_128', TRUE)",
+        )
+        .bind(tenant_id)
+        .bind(product_id)
+        .bind(sku)
+        .execute(&pool)
+        .await
+        .expect("tenant product barcode should be created");
 
         sqlx::query(
             "INSERT INTO pos_sale_lines \
@@ -324,6 +344,11 @@ async fn row_level_security_hides_other_tenants_from_runtime_role() {
         .fetch_one(&mut *tx)
         .await
         .expect("product query without tenant context should succeed");
+    let barcodes_without_context: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM pos_product_barcodes")
+            .fetch_one(&mut *tx)
+            .await
+            .expect("barcode query without tenant context should succeed");
     let sale_lines_without_context: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM pos_sale_lines")
         .fetch_one(&mut *tx)
         .await
@@ -352,6 +377,10 @@ async fn row_level_security_hides_other_tenants_from_runtime_role() {
     assert_eq!(
         products_without_context, 0,
         "no tenant context must hide products"
+    );
+    assert_eq!(
+        barcodes_without_context, 0,
+        "no tenant context must hide product barcodes"
     );
     assert_eq!(
         sale_lines_without_context, 0,
@@ -397,6 +426,10 @@ async fn row_level_security_hides_other_tenants_from_runtime_role() {
         .fetch_one(&mut *tx)
         .await
         .expect("tenant-scoped product query should succeed");
+    let visible_barcodes: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM pos_product_barcodes")
+        .fetch_one(&mut *tx)
+        .await
+        .expect("tenant-scoped barcode query should succeed");
     let visible_sale_lines: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM pos_sale_lines")
         .fetch_one(&mut *tx)
         .await
@@ -421,6 +454,10 @@ async fn row_level_security_hides_other_tenants_from_runtime_role() {
     assert_eq!(
         visible_products, 1,
         "tenant A must see only its own product"
+    );
+    assert_eq!(
+        visible_barcodes, 1,
+        "tenant A must see only its own product barcode"
     );
     assert_eq!(
         visible_sale_lines, 1,

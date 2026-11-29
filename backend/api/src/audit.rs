@@ -24,6 +24,8 @@ pub enum AuditEventType {
     ProductCreated,
     ProductUpdated,
     ProductArchived,
+    StockCountStarted,
+    StockCountCompleted,
 }
 
 impl AuditEventType {
@@ -47,6 +49,8 @@ impl AuditEventType {
             Self::ProductCreated => "catalogue.product_created",
             Self::ProductUpdated => "catalogue.product_updated",
             Self::ProductArchived => "catalogue.product_archived",
+            Self::StockCountStarted => "inventory.stock_count_started",
+            Self::StockCountCompleted => "inventory.stock_count_completed",
         }
     }
 }
@@ -62,6 +66,7 @@ pub enum AuditEntityType {
     Sale,
     HeldSale,
     Product,
+    StockCount,
 }
 
 impl AuditEntityType {
@@ -75,6 +80,7 @@ impl AuditEntityType {
             Self::Sale => "sale",
             Self::HeldSale => "held_sale",
             Self::Product => "product",
+            Self::StockCount => "stock_count",
         }
     }
 }
@@ -151,5 +157,14 @@ mod tests {
         );
         assert_eq!(AuditEntityType::Sale.as_str(), "sale");
         assert_eq!(AuditEntityType::Product.as_str(), "product");
+        assert_eq!(
+            AuditEventType::StockCountStarted.as_str(),
+            "inventory.stock_count_started"
+        );
+        assert_eq!(
+            AuditEventType::StockCountCompleted.as_str(),
+            "inventory.stock_count_completed"
+        );
+        assert_eq!(AuditEntityType::StockCount.as_str(), "stock_count");
     }
 }
