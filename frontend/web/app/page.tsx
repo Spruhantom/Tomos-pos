@@ -213,11 +213,11 @@ export default function Home() {
   const basketCurrency = basket[0]?.product.currency ?? selectedBusiness?.currency_code ?? "GBP";
   const formatMoney = (minor: number, currency = basketCurrency) => new Intl.NumberFormat("en-GB", { style: "currency", currency }).format(minor / 100);
 
-  function addToBasket(product: Product) {
-    if (checkoutSaleId) return;
+  function addToBasket(product: Product): boolean {
+    if (checkoutSaleId) return false;
     if (basket.length && basket[0].product.currency !== product.currency) {
       setError("A basket cannot contain products in different currencies.");
-      return;
+      return false;
     }
     setBasket((old) => {
       const found = old.find((line) => line.product.id === product.id);
@@ -227,6 +227,7 @@ export default function Home() {
     });
     setError("");
     setReceipt(null);
+    return true;
   }
 
   async function scanBarcode(rawBarcode: string) {
@@ -243,7 +244,7 @@ export default function Home() {
         setError("No product matches barcode " + barcode + ". Check the barcode or add it to the product catalogue.");
         return;
       }
-      addToBasket(product);
+      if (!addToBasket(product)) return;
       setProductSearch("");
       setNotice(product.name + " added to the basket.");
     } catch (reason) {
