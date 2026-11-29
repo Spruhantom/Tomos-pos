@@ -205,8 +205,8 @@ pub async fn create_basket_sale(
     let currency = currency.ok_or(StatusCode::BAD_REQUEST)?;
 
     let sale_id: uuid::Uuid = sqlx::query_scalar(
-        "INSERT INTO pos_sales (tenant_id, amount_minor, currency, created_by) \
-         VALUES ($1, $2, $3, $4) RETURNING id",
+        "INSERT INTO pos_sales (tenant_id, amount_minor, currency, created_by, location_id) \
+         VALUES ($1, $2, $3, $4, $5) RETURNING id",
     )
     .bind(context.tenant_id)
     .bind(gross_total)
