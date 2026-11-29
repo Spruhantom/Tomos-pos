@@ -79,7 +79,10 @@ async fn migrations_create_identity_schema_and_tenant_policies() {
     .fetch_one(&pool)
     .await
     .expect("sales location column lookup should succeed");
-    assert!(sales_location_column, "product sales must retain their stock location");
+    assert!(
+        sales_location_column,
+        "product sales must retain their stock location"
+    );
 
     let protected_tables: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace \
