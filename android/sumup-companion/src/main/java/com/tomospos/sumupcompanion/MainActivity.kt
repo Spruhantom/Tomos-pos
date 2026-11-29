@@ -210,7 +210,8 @@ class MainActivity : ComponentActivity() {
             .configureRetryPolicy(2_000, 60_000, true)
             .build()
         savePendingTransactionId(foreignTransactionId)
-        updateStatus("Starting sandbox checkout on the Solo Lite…")
+        SumUpAPI.prepareForCheckout()
+        updateStatus("Preparing the Solo Lite for sandbox checkout…")
         checkoutLauncher.launch(payment)
     }
 
