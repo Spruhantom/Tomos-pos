@@ -199,8 +199,11 @@ pub async fn get_active_checkout(
     .map_err(|error| {
         tracing::error!(%error, "active checkout lookup failed");
         StatusCode::INTERNAL_SERVER_ERROR
-    })? else {
-        tx.commit().await.map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    })?
+    else {
+        tx.commit()
+            .await
+            .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
         return Ok(Json(None));
     };
 
@@ -228,18 +231,24 @@ pub async fn get_active_checkout(
         StatusCode::INTERNAL_SERVER_ERROR
     })?;
 
-    tx.commit().await.map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    tx.commit()
+        .await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
 
-    let lines = line_rows.into_iter().map(|line| {
-        Ok(ActiveCheckoutLine {
-            product_id: line.product_id.to_string(),
-            name: line.product_name,
-            sku: line.product_sku,
-            quantity: u32::try_from(line.quantity).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?,
-            unit_price_minor: line.unit_price_minor,
-            tax_rate_bps: line.tax_rate_bps,
+    let lines = line_rows
+        .into_iter()
+        .map(|line| {
+            Ok(ActiveCheckoutLine {
+                product_id: line.product_id.to_string(),
+                name: line.product_name,
+                sku: line.product_sku,
+                quantity: u32::try_from(line.quantity)
+                    .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?,
+                unit_price_minor: line.unit_price_minor,
+                tax_rate_bps: line.tax_rate_bps,
+            })
         })
-    }).collect::<Result<Vec<_>, StatusCode>>()?;
+        .collect::<Result<Vec<_>, StatusCode>>()?;
 
     Ok(Json(Some(ActiveCheckoutResponse {
         sale_id: sale.id.to_string(),
@@ -265,8 +274,19 @@ pub struct PaymentStartedResponse {
 /// Only a definitive client rejection can safely release the till for another attempt.
 /// Timeouts, conflicts, too-early and rate-limit responses may follow provider acceptance.
 fn is_definitive_checkout_rejection(error: &SumUpError) -> bool {
-    matches!(error, SumUpError::Api { status: 400..=499, .. })
-        && !matches!(error, SumUpError::Api { status: 408 | 409 | 425 | 429, .. })
+    matches!(
+        error,
+        SumUpError::Api {
+            status: 400..=499,
+            ..
+        }
+    ) && !matches!(
+        error,
+        SumUpError::Api {
+            status: 408 | 409 | 425 | 429,
+            ..
+        }
+    )
 }
 
 fn sumup_currency_minor_unit(currency: &str) -> Option<u8> {
@@ -551,15 +571,24 @@ mod tests {
     #[test]
     fn ambiguous_provider_responses_must_not_release_checkout_for_retry() {
         for status in [408, 409, 425, 429, 500, 502, 503, 504] {
-            let error = SumUpError::Api { status, body: String::new() };
-            assert!(!is_definitive_checkout_rejection(&error), "HTTP {status} is uncertain");
+            let error = SumUpError::Api {
+                status,
+                body: String::new(),
+            };
+            assert!(
+                !is_definitive_checkout_rejection(&error),
+                "HTTP {status} is uncertain"
+            );
         }
     }
 
     #[test]
     fn definitive_provider_rejections_can_fail_checkout_attempt() {
         for status in [400, 401, 403, 404, 422] {
-            let error = SumUpError::Api { status, body: String::new() };
+            let error = SumUpError::Api {
+                status,
+                body: String::new(),
+            };
             assert!(
                 is_definitive_checkout_rejection(&error),
                 "HTTP {status} is definitive"
