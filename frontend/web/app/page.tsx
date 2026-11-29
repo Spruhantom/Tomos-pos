@@ -229,19 +229,26 @@ export default function Home() {
     setReceipt(null);
   }
 
-  function scanBarcode(rawBarcode: string) {
+  async function scanBarcode(rawBarcode: string) {
     const barcode = rawBarcode.trim();
-    if (!barcode) return;
-    const product = products.find((item) => item.barcode?.trim() === barcode);
+    if (!barcode || !tenantId || checkoutSaleId) return;
     setBarcodeInput("");
-    if (!product) {
-      setProductSearch(barcode);
-      setError("No product matches barcode " + barcode + ". Check the barcode or add it to the product catalogue.");
-      return;
+    try {
+      // Ask the tenant-scoped API for an exact barcode match so scanning is
+      // not limited to the first page of products loaded into the till.
+      const matches = await api<Product[]>("products?q=" + encodeURIComponent(barcode), { tenantId });
+      const product = matches.find((item) => item.barcode?.trim() === barcode);
+      if (!product) {
+        setProductSearch(barcode);
+        setError("No product matches barcode " + barcode + ". Check the barcode or add it to the product catalogue.");
+        return;
+      }
+      addToBasket(product);
+      setProductSearch("");
+      setNotice(product.name + " added to the basket.");
+    } catch (reason) {
+      setError(errorText(reason));
     }
-    addToBasket(product);
-    setProductSearch("");
-    setNotice(product.name + " added to the basket.");
   }
 
   function setBasketQuantity(productId: string, quantity: number) {
@@ -562,7 +569,7 @@ export default function Home() {
           </section>
           <section className="panel">
             <div className="pos-heading"><div><p className="eyebrow">PRODUCT CATALOGUE</p><h3>Choose items</h3></div><button className="quiet" onClick={() => void loadProducts()} disabled={busy}>Refresh</button></div>
-            <label className="field"><span>Scan barcode (USB / Bluetooth scanner)</span><input value={barcodeInput} onChange={(event) => setBarcodeInput(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); scanBarcode(barcodeInput); } }} placeholder="Scan a barcode and press Enter" autoComplete="off" disabled={!!checkoutSaleId} /></label>
+            <label className="field"><span>Scan barcode (USB / Bluetooth scanner)</span><input value={barcodeInput} onChange={(event) => setBarcodeInput(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); void scanBarcode(barcodeInput); } }} placeholder="Scan a barcode and press Enter" autoComplete="off" disabled={!!checkoutSaleId} /></label>
             <p className="fine">Most USB and Bluetooth barcode scanners work in keyboard mode. Configure the scanner to send Enter after each scan.</p>
             <Input label="Search products" value={productSearch} onChange={setProductSearch} />
             <div className="product-grid">
