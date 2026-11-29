@@ -22,6 +22,8 @@ pub enum AuditEventType {
     HeldSaleSaved,
     HeldSaleDeleted,
     ProductCreated,
+    ProductUpdated,
+    ProductArchived,
 }
 
 impl AuditEventType {
@@ -43,6 +45,8 @@ impl AuditEventType {
             Self::HeldSaleSaved => "sale.held",
             Self::HeldSaleDeleted => "sale.held_deleted",
             Self::ProductCreated => "catalogue.product_created",
+            Self::ProductUpdated => "catalogue.product_updated",
+            Self::ProductArchived => "catalogue.product_archived",
         }
     }
 }
