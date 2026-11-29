@@ -560,11 +560,15 @@ mod tests {
     fn definitive_provider_rejections_can_fail_checkout_attempt() {
         for status in [400, 401, 403, 404, 422] {
             let error = SumUpError::Api { status, body: String::new() };
-            assert!(is_definitive_checkout_rejection(&error), "HTTP {status} is definitive");
+            assert!(
+                is_definitive_checkout_rejection(&error),
+                "HTTP {status} is definitive"
+            );
         }
-        assert!(!is_definitive_checkout_rejection(&SumUpError::InvalidRequest("invalid".into())));
+        assert!(!is_definitive_checkout_rejection(
+            &SumUpError::InvalidRequest("invalid".into())
+        ));
     }
-
 
     #[test]
     fn supported_sumup_currencies_use_their_minor_unit_exponent() {
