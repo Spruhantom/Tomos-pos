@@ -172,8 +172,14 @@ mod tests {
             "inventory.stock_count_completed"
         );
         assert_eq!(AuditEntityType::StockCount.as_str(), "stock_count");
-        assert_eq!(AuditEventType::StockMovementRecorded.as_str(), "inventory.stock_movement_recorded");
-        assert_eq!(AuditEventType::StockTransferred.as_str(), "inventory.stock_transferred");
+        assert_eq!(
+            AuditEventType::StockMovementRecorded.as_str(),
+            "inventory.stock_movement_recorded"
+        );
+        assert_eq!(
+            AuditEventType::StockTransferred.as_str(),
+            "inventory.stock_transferred"
+        );
         assert_eq!(AuditEntityType::StockMovement.as_str(), "stock_movement");
     }
 }
