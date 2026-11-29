@@ -66,7 +66,7 @@
 - [x] Product catalogue row-level security integration coverage.
 - [x] Till barcode lookup for USB/Bluetooth keyboard-wedge scanners (scan then Enter), with barcode included in product search.
 - [ ] Product update/archive workflow and dedicated barcode assignment/management screen.
-- [ ] Camera-based barcode scanning for supported desktop and mobile browsers.
+- [x] Camera barcode scanning using the browser native BarcodeDetector API where supported, with rear-camera preference, format capability checks, permission/error handling and automatic stream cleanup.
 - [ ] Multiple barcodes per product, barcode format validation (EAN/UPC/Code 128/Code 39/QR), duplicate handling and printable labels.
 - Products, services, categories, variants and barcodes.
 - Stock locations and immutable stock movements.
