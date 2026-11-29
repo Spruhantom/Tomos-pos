@@ -64,7 +64,10 @@
 - [x] Tenant-scoped product catalogue schema with SKU/barcode uniqueness and tax-rate metadata.
 - [x] Product create/list API with name, SKU and barcode search, tenant permissions and audit events.
 - [x] Product catalogue row-level security integration coverage.
-- [ ] Product update/archive workflow.
+- [x] Till barcode lookup for USB/Bluetooth keyboard-wedge scanners (scan then Enter), with barcode included in product search.
+- [ ] Product update/archive workflow and dedicated barcode assignment/management screen.
+- [ ] Camera-based barcode scanning for supported desktop and mobile browsers.
+- [ ] Multiple barcodes per product, barcode format validation (EAN/UPC/Code 128/Code 39/QR), duplicate handling and printable labels.
 - Products, services, categories, variants and barcodes.
 - Stock locations and immutable stock movements.
 - Suppliers, purchase orders and goods receiving.
