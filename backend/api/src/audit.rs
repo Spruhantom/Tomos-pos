@@ -141,6 +141,14 @@ mod tests {
             AuditEventType::ProductCreated.as_str(),
             "catalogue.product_created"
         );
+        assert_eq!(
+            AuditEventType::ProductUpdated.as_str(),
+            "catalogue.product_updated"
+        );
+        assert_eq!(
+            AuditEventType::ProductArchived.as_str(),
+            "catalogue.product_archived"
+        );
         assert_eq!(AuditEntityType::Sale.as_str(), "sale");
         assert_eq!(AuditEntityType::Product.as_str(), "product");
     }
