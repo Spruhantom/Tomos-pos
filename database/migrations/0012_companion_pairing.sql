@@ -48,3 +48,25 @@ FROM roles r
 JOIN permissions p ON p.permission_key = 'companion.manage'
 WHERE r.tenant_id IS NOT NULL AND r.role_key = 'owner'
 ON CONFLICT DO NOTHING;
+
+ALTER TABLE companion_pairing_codes ENABLE ROW LEVEL SECURITY;
+ALTER TABLE companion_pairing_codes FORCE ROW LEVEL SECURITY;
+CREATE POLICY companion_pairing_code_insert ON companion_pairing_codes
+    FOR INSERT
+    WITH CHECK (
+        tenant_id = NULLIF(current_setting('app.tenant_id', TRUE), '')::uuid
+        AND created_by = NULLIF(current_setting('app.user_id', TRUE), '')::uuid
+    );
+CREATE POLICY companion_pairing_code_lookup ON companion_pairing_codes
+    FOR SELECT
+    USING (
+        code_hash = NULLIF(current_setting('app.pairing_code_hash', TRUE), '')
+    );
+CREATE POLICY companion_pairing_code_consume ON companion_pairing_codes
+    FOR UPDATE
+    USING (
+        code_hash = NULLIF(current_setting('app.pairing_code_hash', TRUE), '')
+    )
+    WITH CHECK (
+        tenant_id = NULLIF(current_setting('app.tenant_id', TRUE), '')::uuid
+    );
