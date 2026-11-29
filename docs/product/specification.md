@@ -23,7 +23,7 @@ Provide one configurable platform for point of sale and business operations acro
 ## Functional modules
 
 ### 1. Point of sale
-Product and service search, barcode input, categories, basket, quantity changes, discounts, customer assignment, tax calculation, held sales, split tender, receipts, exchanges, refunds, till sessions, cash movements and end-of-day reconciliation.
+Product and service search, barcode input and scanning (USB/Bluetooth keyboard-wedge scanners initially, with camera scanning planned), categories, basket, quantity changes, discounts, customer assignment, tax calculation, held sales, split tender, receipts, exchanges, refunds, till sessions, cash movements and end-of-day reconciliation.
 
 ### 2. Catalogue
 Products, services, SKUs, barcodes, categories, variants, bundles, cost and selling prices, tax categories, images, serial/IMEI tracking and effective-dated price lists.

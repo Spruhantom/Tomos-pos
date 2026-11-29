@@ -12,7 +12,7 @@ type Invitation = { id: string; email: string; expires_at: string; status: strin
 type Role = { id: string; key: string; display_name: string; is_system: boolean; permissions: string[] };
 type Permission = { key: string; description: string };
 type Section = "overview" | "pos" | "business" | "staff" | "roles";
-type Product = { id: string; sku: string | null; name: string; unit_price_minor: number; currency: string; tax_rate_bps: number; is_active: boolean };
+type Product = { id: string; barcode?: string | null; sku: string | null; name: string; unit_price_minor: number; currency: string; tax_rate_bps: number; is_active: boolean };
 type BasketLine = { product: Product; quantity: number };
 type CashReceipt = { sale_id: string; payment_id: string; amount_minor: number; tendered_minor: number; change_minor: number; currency: string; status: string };
 type SumUpReaderConfig = { enabled: boolean; reader_id: string | null };
@@ -53,6 +53,7 @@ export default function Home() {
   const [resumedHeldSaleId, setResumedHeldSaleId] = useState("");
   const [basket, setBasket] = useState<BasketLine[]>([]);
   const [productSearch, setProductSearch] = useState("");
+  const [barcodeInput, setBarcodeInput] = useState("");
   const [tendered, setTendered] = useState("");
   const [checkoutSaleId, setCheckoutSaleId] = useState("");
   const [pendingSaleLines, setPendingSaleLines] = useState<BasketLine[]>([]);
@@ -212,11 +213,11 @@ export default function Home() {
   const basketCurrency = basket[0]?.product.currency ?? selectedBusiness?.currency_code ?? "GBP";
   const formatMoney = (minor: number, currency = basketCurrency) => new Intl.NumberFormat("en-GB", { style: "currency", currency }).format(minor / 100);
 
-  function addToBasket(product: Product) {
-    if (checkoutSaleId) return;
+  function addToBasket(product: Product): boolean {
+    if (checkoutSaleId) return false;
     if (basket.length && basket[0].product.currency !== product.currency) {
       setError("A basket cannot contain products in different currencies.");
-      return;
+      return false;
     }
     setBasket((old) => {
       const found = old.find((line) => line.product.id === product.id);
@@ -226,6 +227,29 @@ export default function Home() {
     });
     setError("");
     setReceipt(null);
+    return true;
+  }
+
+  async function scanBarcode(rawBarcode: string) {
+    const barcode = rawBarcode.trim();
+    if (!barcode || !tenantId || checkoutSaleId) return;
+    setBarcodeInput("");
+    try {
+      // Ask the tenant-scoped API for an exact barcode match so scanning is
+      // not limited to the first page of products loaded into the till.
+      const matches = await api<Product[]>("products?q=" + encodeURIComponent(barcode), { tenantId });
+      const product = matches.find((item) => item.barcode?.trim() === barcode);
+      if (!product) {
+        setProductSearch(barcode);
+        setError("No product matches barcode " + barcode + ". Check the barcode or add it to the product catalogue.");
+        return;
+      }
+      if (!addToBasket(product)) return;
+      setProductSearch("");
+      setNotice(product.name + " added to the basket.");
+    } catch (reason) {
+      setError(errorText(reason));
+    }
   }
 
   function setBasketQuantity(productId: string, quantity: number) {
@@ -546,11 +570,13 @@ export default function Home() {
           </section>
           <section className="panel">
             <div className="pos-heading"><div><p className="eyebrow">PRODUCT CATALOGUE</p><h3>Choose items</h3></div><button className="quiet" onClick={() => void loadProducts()} disabled={busy}>Refresh</button></div>
+            <label className="field"><span>Scan barcode (USB / Bluetooth scanner)</span><input value={barcodeInput} onChange={(event) => setBarcodeInput(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); void scanBarcode(barcodeInput); } }} placeholder="Scan a barcode and press Enter" autoComplete="off" disabled={!!checkoutSaleId} /></label>
+            <p className="fine">Most USB and Bluetooth barcode scanners work in keyboard mode. Configure the scanner to send Enter after each scan.</p>
             <Input label="Search products" value={productSearch} onChange={setProductSearch} />
             <div className="product-grid">
-              {products.filter((product) => (product.name + " " + (product.sku ?? "")).toLowerCase().includes(productSearch.toLowerCase())).map((product) =>
+              {products.filter((product) => (product.name + " " + (product.sku ?? "") + " " + (product.barcode ?? "")).toLowerCase().includes(productSearch.toLowerCase())).map((product) =>
                 <button className="product-tile" key={product.id} onClick={() => addToBasket(product)} disabled={busy || !!checkoutSaleId}>
-                  <b>{product.name}</b><small>{product.sku || "No SKU"} · {product.tax_rate_bps / 100}% VAT</small><strong>{formatMoney(product.unit_price_minor, product.currency)}</strong>
+                  <b>{product.name}</b><small>{product.sku || "No SKU"}{product.barcode ? " · " + product.barcode : ""} · {product.tax_rate_bps / 100}% VAT</small><strong>{formatMoney(product.unit_price_minor, product.currency)}</strong>
                 </button>
               )}
             </div>
