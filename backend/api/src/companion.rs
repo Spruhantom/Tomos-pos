@@ -99,7 +99,11 @@ pub async fn redeem_pairing_code(
     }
 
     let device_token = new_secret();
-    let mut tx = state.db.begin().await.map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+    let mut tx = state
+        .db
+        .begin()
+        .await
+        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
     sqlx::query("SELECT set_config('app.pairing_code_hash', $1, true)")
         .bind(secret_hash(&code))
         .execute(&mut *tx)
@@ -181,7 +185,9 @@ pub async fn redeem_pairing_code(
         StatusCode::SERVICE_UNAVAILABLE
     })?;
 
-    tx.commit().await.map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+    tx.commit()
+        .await
+        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
     Ok(Json(RedeemPairingCodeResponse {
         device_id: device_id.to_string(),
         device_token,
