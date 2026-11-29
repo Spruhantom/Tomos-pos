@@ -1,6 +1,5 @@
 plugins {
     id("com.android.application")
-    id("org.jetbrains.kotlin.android")
 }
 val affiliateKey = providers.gradleProperty("SUMUP_AFFILIATE_KEY").orElse("")
 val sandboxCheckoutEnabled = providers.gradleProperty("TOMOS_SANDBOX_CHECKOUT").orElse("false")
@@ -21,7 +20,11 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-    kotlinOptions { jvmTarget = "17" }
+    kotlin {
+        compilerOptions {
+            jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17
+        }
+    }
     buildTypes {
         release {
             isMinifyEnabled = true
