@@ -71,6 +71,8 @@ pub struct SumUpPaymentStatusResponse {
     pub sale_status: String,
     pub payment_attempt_id: String,
     pub payment_status: String,
+    pub amount_minor: i64,
+    pub currency: String,
 }
 
 #[derive(FromRow)]
@@ -78,6 +80,8 @@ struct SumUpStatusRow {
     sale_status: String,
     attempt_id: uuid::Uuid,
     payment_status: String,
+    amount_minor: i64,
+    currency: String,
 }
 
 /// Returns the latest persisted attempt state; never infers success from checkout acceptance.
@@ -89,8 +93,9 @@ pub async fn get_sumup_payment_status(
     let mut tx = auth::begin_tenant_transaction(&state, &context)
         .await.map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
     let row = sqlx::query_as::<_, SumUpStatusRow>(
-        "SELECT s.status AS sale_status, p.id AS attempt_id, p.status AS payment_status \
-         FROM pos_sales s JOIN sumup_payment_attempts p ON p.sale_id = s.id \
+        "SELECT s.status AS sale_status, p.id AS attempt_id, p.status AS payment_status, \
+         s.amount_minor, s.currency FROM pos_sales s \
+         JOIN sumup_payment_attempts p ON p.sale_id = s.id \
          WHERE s.id = $1 ORDER BY p.created_at DESC LIMIT 1",
     ).bind(sale_id).fetch_optional(&mut *tx).await.map_err(|error| {
         tracing::error!(%error, sale_id = %sale_id, "SumUp payment status lookup failed");
@@ -102,6 +107,8 @@ pub async fn get_sumup_payment_status(
         sale_status: row.sale_status,
         payment_attempt_id: row.attempt_id.to_string(),
         payment_status: row.payment_status,
+        amount_minor: row.amount_minor,
+        currency: row.currency,
     }))
 }
 
