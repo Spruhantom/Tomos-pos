@@ -140,7 +140,7 @@ pub async fn redeem_pairing_code(
     })?;
 
     sqlx::query(
-        "INSERT INTO audit_events (tenant_id, actor_user_id, event_type, entity_type, entity_id, event_data) \\
+        "INSERT INTO audit_events (tenant_id, actor_user_id, event_type, entity_type, entity_id, event_data)  
          VALUES ($1, $2, 'companion.paired', 'companion_device', $3, jsonb_build_object('label', $4))",
     )
     .bind(record.tenant_id)
