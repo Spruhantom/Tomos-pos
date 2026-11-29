@@ -415,7 +415,26 @@ pub async fn get_sale(
 
 #[cfg(test)]
 mod tests {
-    use super::sumup_currency_minor_unit;
+    use super::{is_definitive_checkout_rejection, sumup_currency_minor_unit};
+    use tomos_sumup_bridge::SumUpError;
+
+    #[test]
+    fn ambiguous_provider_responses_must_not_release_checkout_for_retry() {
+        for status in [408, 409, 425, 429, 500, 502, 503, 504] {
+            let error = SumUpError::Api { status, body: String::new() };
+            assert!(!is_definitive_checkout_rejection(&error), "HTTP {status} is uncertain");
+        }
+    }
+
+    #[test]
+    fn definitive_provider_rejections_can_fail_checkout_attempt() {
+        for status in [400, 401, 403, 404, 422] {
+            let error = SumUpError::Api { status, body: String::new() };
+            assert!(is_definitive_checkout_rejection(&error), "HTTP {status} is definitive");
+        }
+        assert!(!is_definitive_checkout_rejection(&SumUpError::InvalidRequest("invalid".into())));
+    }
+
 
     #[test]
     fn supported_sumup_currencies_use_their_minor_unit_exponent() {
