@@ -65,7 +65,8 @@
 - [x] Product create/list API with name, SKU and barcode search, tenant permissions and audit events.
 - [x] Product catalogue row-level security integration coverage.
 - [x] Till barcode lookup for USB/Bluetooth keyboard-wedge scanners (scan then Enter), with barcode included in product search.
-- [x] Product update/archive API and management screen with tenant permission checks, SKU/barcode uniqueness conflicts and transactional audit events.\n- [ ] Dedicated barcode assignment/management screen with multiple barcode formats and printable labels.
+- [x] Product update/archive API and management screen with tenant permission checks, SKU/barcode uniqueness conflicts and transactional audit events.
+- [ ] Dedicated barcode assignment/management screen with multiple barcode formats and printable labels.
 - [ ] Camera-based barcode scanning for supported desktop and mobile browsers.
 - [ ] Multiple barcodes per product, barcode format validation (EAN/UPC/Code 128/Code 39/QR), duplicate handling and printable labels.
 - Products, services, categories, variants and barcodes.
