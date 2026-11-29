@@ -69,6 +69,18 @@ async fn migrations_create_identity_schema_and_tenant_policies() {
         assert!(exists, "expected table {table} to exist");
     }
 
+    let sales_location_column: bool = sqlx::query_scalar(
+        "SELECT EXISTS (
+            SELECT 1 FROM information_schema.columns
+            WHERE table_schema = 'public' AND table_name = 'pos_sales'
+              AND column_name = 'location_id'
+        )",
+    )
+    .fetch_one(&pool)
+    .await
+    .expect("sales location column lookup should succeed");
+    assert!(sales_location_column, "product sales must retain their stock location");
+
     let protected_tables: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace \
          WHERE n.nspname = 'public' AND c.relname = ANY($1) AND c.relrowsecurity",
