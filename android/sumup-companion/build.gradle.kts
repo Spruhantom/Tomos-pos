@@ -3,6 +3,7 @@ plugins {
 }
 val affiliateKey = providers.gradleProperty("SUMUP_AFFILIATE_KEY").orElse("")
 val sandboxCheckoutEnabled = providers.gradleProperty("TOMOS_SANDBOX_CHECKOUT").orElse("false")
+val paymentCurrency = providers.gradleProperty("TOMOS_PAYMENT_CURRENCY").orElse("GBP")
 android {
     namespace = "com.tomospos.sumupcompanion"
     compileSdk = 36
@@ -14,6 +15,7 @@ android {
         versionName = "0.1.0"
         buildConfigField("String", "SUMUP_AFFILIATE_KEY", "\"${affiliateKey.get()}\"")
         buildConfigField("boolean", "SANDBOX_CHECKOUT_ENABLED", sandboxCheckoutEnabled.get())
+        buildConfigField("String", "PAYMENT_CURRENCY", "\"${paymentCurrency.get()}\"")
     }
     buildFeatures { buildConfig = true }
     compileOptions {
@@ -33,6 +35,8 @@ android {
     }
 }
 dependencies {
+    // SumUp SDK metadata leaves Compose artifacts versionless; constrain them via the official Compose BOM.
+    implementation(platform("androidx.compose:compose-bom:2026.09.00"))
     implementation("androidx.activity:activity-ktx:1.12.2")
     implementation("com.sumup:merchant-sdk:7.2.0")
 }
