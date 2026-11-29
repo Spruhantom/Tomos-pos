@@ -144,6 +144,7 @@ struct WebhookTokenRow {
 #[derive(FromRow)]
 struct AttemptRow {
     id: uuid::Uuid,
+    sale_id: uuid::Uuid,
     client_transaction_id: String,
     merchant_code: String,
     status: String,
@@ -302,22 +303,7 @@ pub(crate) async fn webhook(
                         if let Err(error) = crate::inventory::record_sale_movements(
                             &mut tx,
                             token_record.tenant_id,
-                            {
-                                // Resolve the sale ID from the durable attempt record.
-                                match sqlx::query_scalar::<_, uuid::Uuid>(
-                                    "SELECT sale_id FROM sumup_payment_attempts WHERE id = $1",
-                                )
-                                .bind(attempt.id)
-                                .fetch_one(&mut *tx)
-                                .await
-                                {
-                                    Ok(sale_id) => sale_id,
-                                    Err(error) => {
-                                        tracing::error!(%error, attempt_id = %attempt.id, "SumUp sale ID lookup for stock deduction failed");
-                                        return StatusCode::SERVICE_UNAVAILABLE;
-                                    }
-                                }
-                            },
+                            attempt.sale_id,
                         )
                         .await
                         {
