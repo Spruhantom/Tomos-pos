@@ -90,6 +90,8 @@
 - [x] Ambiguous network/5xx checkout outcomes remain pending for reconciliation; definitive 4xx provider rejections are marked failed.
 - [x] Till basket-to-SumUp checkout initiation, asynchronous provider status lookup and server-total-based printable card receipt.
 - [ ] Provider reconciliation for uncertain outcomes, failed callback recovery and sandbox end-to-end validation.
+- [ ] Durable till checkout recovery: restore the latest unpaid sale and payment attempt after browser refresh; add integration tests and multi-checkout recovery UX.
+- [ ] SumUp Solo Lite Android companion using the official Android reader SDK and Bluetooth; do not route Solo Lite through the Solo Cloud API adapter.
 - Sandbox integration for selected card/payment-link providers.
 - Signed webhook processing, idempotency and reconciliation.
 - Provider and terminal capability matrix.
