@@ -14,6 +14,8 @@ type Permission = { key: string; description: string };
 type Section = "overview" | "pos" | "catalogue" | "business" | "staff" | "roles";
 type ProductBarcode = { value: string; symbology: string; is_primary: boolean };
 type Product = { id: string; barcode?: string | null; barcodes?: ProductBarcode[]; sku: string | null; name: string; description?: string | null; unit_price_minor: number; currency: string; tax_rate_bps: number; is_active: boolean };
+type StockCountLine = { product_id: string; product_name: string; sku: string | null; barcode: string | null; expected_quantity: string; counted_quantity: string | null };
+type StockCount = { id: string; location_id: string; status: string; lines: StockCountLine[] };
 type BasketLine = { product: Product; quantity: number };
 type CashReceipt = { sale_id: string; payment_id: string; amount_minor: number; tendered_minor: number; change_minor: number; currency: string; status: string };
 type SumUpReaderConfig = { enabled: boolean; reader_id: string | null };
@@ -59,6 +61,8 @@ export default function Home() {
   const [productForm, setProductForm] = useState({ name: "", sku: "", barcode: "", description: "", price: "", currency: "GBP", taxRate: "20" });
   const [catalogueSearch, setCatalogueSearch] = useState("");
   const [barcodeEntries, setBarcodeEntries] = useState<ProductBarcode[]>([{ value: "", symbology: "EAN_13", is_primary: true }]);
+  const [stockLocationId, setStockLocationId] = useState("");
+  const [stockCount, setStockCount] = useState<StockCount | null>(null);
   const [heldSales, setHeldSales] = useState<HeldSale[]>([]);
   const [sumupConfig, setSumupConfig] = useState<SumUpReaderConfig>({ enabled: false, reader_id: null });
   const [sumupAttemptStatus, setSumupAttemptStatus] = useState("");
@@ -586,6 +590,51 @@ export default function Home() {
     setError(""); setNotice("");
   }
 
+  async function startStockCount() {
+    if (!stockLocationId || busy) return;
+    setBusy(true); setError(""); setNotice("");
+    try {
+      const result = await api<StockCount>("stock/counts", { method: "POST", tenantId, body: { location_id: stockLocationId } });
+      setStockCount(result);
+      setNotice("Stocktake started. Enter the physical quantity for every listed product.");
+    } catch (reason) { setError(errorText(reason)); }
+    finally { setBusy(false); }
+  }
+
+  async function saveStockCount() {
+    if (!stockCount || busy) return;
+    if (stockCount.lines.some((line) => line.counted_quantity === null || line.counted_quantity.trim() === "")) {
+      setError("Enter a counted quantity for every product before saving the stocktake.");
+      return;
+    }
+    setBusy(true); setError("");
+    try {
+      const result = await api<StockCount>("stock/counts/" + stockCount.id + "/lines", {
+        method: "PUT", tenantId,
+        body: { lines: stockCount.lines.map((line) => ({ product_id: line.product_id, counted_quantity: line.counted_quantity })) },
+      });
+      setStockCount(result);
+      setNotice("Stocktake counts saved.");
+    } catch (reason) { setError(errorText(reason)); }
+    finally { setBusy(false); }
+  }
+
+  async function completeStockCount() {
+    if (!stockCount || busy) return;
+    if (stockCount.lines.some((line) => line.counted_quantity === null || line.counted_quantity.trim() === "")) {
+      setError("Enter and save every counted quantity before completing the stocktake.");
+      return;
+    }
+    if (!window.confirm("Complete this stocktake and post the stock variances to the immutable movement ledger?")) return;
+    setBusy(true); setError("");
+    try {
+      const result = await api<StockCount>("stock/counts/" + stockCount.id + "/complete", { method: "POST", tenantId });
+      setStockCount(result);
+      setNotice("Stocktake completed. Variances have been recorded as stock movements.");
+    } catch (reason) { setError(errorText(reason)); }
+    finally { setBusy(false); }
+  }
+
   function printProductLabels(product: Product) {
     const entries = product.barcodes?.length ? product.barcodes : product.barcode ? [{ value: product.barcode, symbology: "CODE_128", is_primary: true }] : [];
     if (!entries.length) { setError("Add at least one barcode before printing labels."); return; }
@@ -708,7 +757,7 @@ export default function Home() {
   </section></main>;
 
   const nav: { id: Section; label: string }[] = [
-    { id: "overview", label: "Overview" }, { id: "pos", label: "Till / checkout" }, { id: "catalogue", label: "Product catalogue" }, { id: "business", label: "Business & locations" },
+    { id: "overview", label: "Overview" }, { id: "pos", label: "Till / checkout" }, { id: "catalogue", label: "Product catalogue" }, { id: "inventory", label: "Stocktaking" }, { id: "business", label: "Business & locations" },
     { id: "staff", label: "Staff" }, { id: "roles", label: "Roles & permissions" },
   ];
 
@@ -846,6 +895,32 @@ export default function Home() {
               </div>
             )}
             {!products.length && <p className="muted">No active products yet. Add your first product using the form.</p>}
+          </section>
+        </div>}
+
+        {section === "inventory" && <div className="columns">
+          <section className="panel">
+            <p className="eyebrow">INVENTORY CONTROL</p><h3>Start a stocktake</h3>
+            <p className="muted">Choose a business location. TomOS POS snapshots expected stock, then records counted quantities and posts any variance as an immutable movement when completed.</p>
+            <label className="field"><span>Stock location</span><select value={stockLocationId} onChange={(event) => setStockLocationId(event.target.value)}>
+              <option value="">Choose a location</option>
+              {locations.filter((location) => location.is_active).map((location) => <option key={location.id} value={location.id}>{location.name}</option>)}
+            </select></label>
+            <button className="primary" onClick={() => void startStockCount()} disabled={busy || !stockLocationId}>Start stocktake</button>
+          </section>
+          <section className="panel">
+            <p className="eyebrow">ACTIVE STOCKTAKE</p><h3>{stockCount ? "Count " + stockCount.id.slice(0, 8) : "No stocktake selected"}</h3>
+            {stockCount && <>
+              <p className="fine">Status: {stockCount.status} · {stockCount.lines.length} products · Location {locations.find((location) => location.id === stockCount.location_id)?.name ?? stockCount.location_id}</p>
+              <div className="stack">
+                {stockCount.lines.map((line) => <div className="list-row" key={line.product_id}>
+                  <div><b>{line.product_name}</b><small>{line.sku || "No SKU"} · Expected {line.expected_quantity} · {line.barcode || "No primary barcode"}</small></div>
+                  <label className="field"><span>Counted</span><input type="number" min="0" step="0.001" value={line.counted_quantity ?? ""} disabled={busy || stockCount.status !== "open"} onChange={(event) => setStockCount((old) => old ? { ...old, lines: old.lines.map((item) => item.product_id === line.product_id ? { ...item, counted_quantity: event.target.value } : item) } : old)} /></label>
+                </div>)}
+                {!stockCount.lines.length && <p className="muted">There are no active products to count at this location.</p>}
+              </div>
+              {stockCount.status === "open" && <div className="pos-actions"><button className="secondary" onClick={() => void saveStockCount()} disabled={busy || !stockCount.lines.length}>Save counts</button><button className="primary" onClick={() => void completeStockCount()} disabled={busy || !stockCount.lines.length}>Complete stocktake</button></div>}
+            </>}
           </section>
         </div>}
 
