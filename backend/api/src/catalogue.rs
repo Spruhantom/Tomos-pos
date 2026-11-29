@@ -402,3 +402,39 @@ pub async fn archive_product(
 
     Ok(StatusCode::NO_CONTENT)
 }
+
+
+#[cfg(test)]
+mod tests {
+    use super::validate_product_fields;
+    use axum::http::StatusCode;
+
+    #[test]
+    fn product_fields_accept_valid_gbp_values() {
+        assert_eq!(validate_product_fields("USB cable", "GBP", 2_000, 1299), Ok(1299));
+    }
+
+    #[test]
+    fn product_fields_reject_invalid_name_currency_and_tax() {
+        assert_eq!(
+            validate_product_fields("   ", "GBP", 0, 100),
+            Err(StatusCode::BAD_REQUEST)
+        );
+        assert_eq!(
+            validate_product_fields("Product", "gbp", 0, 100),
+            Err(StatusCode::BAD_REQUEST)
+        );
+        assert_eq!(
+            validate_product_fields("Product", "GBP", 10_001, 100),
+            Err(StatusCode::BAD_REQUEST)
+        );
+    }
+
+    #[test]
+    fn product_fields_reject_prices_outside_database_range() {
+        assert_eq!(
+            validate_product_fields("Product", "GBP", 0, u64::MAX),
+            Err(StatusCode::BAD_REQUEST)
+        );
+    }
+}
