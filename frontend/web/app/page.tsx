@@ -672,7 +672,10 @@ export default function Home() {
               <button className="secondary" type="button" onClick={() => void startCameraScan()} disabled={!!checkoutSaleId || cameraOpen}>Use camera to scan</button>
               {cameraOpen && <button className="quiet" type="button" onClick={stopCameraScan}>Stop camera</button>}
             </div>
-            {cameraOpen && <div className="camera-preview"><video ref={videoRef} autoPlay muted playsInline aria-label="Live barcode scanner camera preview" /><p className="fine">Point the camera at a product barcode. Scanning stops after the first detected code.</p></div>}
+            <div className="camera-preview" style={{ display: cameraOpen ? "block" : "none" }}>
+              <video ref={videoRef} autoPlay muted playsInline aria-label="Live barcode scanner camera preview" />
+              <p className="fine">Point the camera at a product barcode. Scanning stops after the first detected code.</p>
+            </div>
             {cameraError && <p className="alert error" role="alert">{cameraError}</p>}
             <Input label="Search products" value={productSearch} onChange={setProductSearch} />
             <div className="product-grid">
