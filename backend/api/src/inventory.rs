@@ -355,7 +355,6 @@ pub async fn get_balances(
     ))
 }
 
-
 #[derive(FromRow)]
 struct SaleStockLine {
     product_id: uuid::Uuid,
@@ -413,7 +412,9 @@ pub(crate) async fn record_sale_movements(
 
     for line in lines {
         if line.quantity <= 0 {
-            return Err(sqlx::Error::Protocol("sale line quantity must be positive".into()));
+            return Err(sqlx::Error::Protocol(
+                "sale line quantity must be positive".into(),
+            ));
         }
         sqlx::query(
             "INSERT INTO pos_stock_movements
