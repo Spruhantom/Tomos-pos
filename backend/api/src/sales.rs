@@ -66,6 +66,46 @@ pub struct StartSumUpPaymentRequest {
 }
 
 #[derive(Debug, Serialize)]
+pub struct SumUpPaymentStatusResponse {
+    pub sale_id: String,
+    pub sale_status: String,
+    pub payment_attempt_id: String,
+    pub payment_status: String,
+}
+
+#[derive(FromRow)]
+struct SumUpStatusRow {
+    sale_status: String,
+    attempt_id: uuid::Uuid,
+    payment_status: String,
+}
+
+/// Returns the latest persisted attempt state; never infers success from checkout acceptance.
+pub async fn get_sumup_payment_status(
+    State(state): State<AuthState>,
+    Extension(context): Extension<AuthContext>,
+    Path(sale_id): Path<uuid::Uuid>,
+) -> Result<Json<SumUpPaymentStatusResponse>, StatusCode> {
+    let mut tx = auth::begin_tenant_transaction(&state, &context)
+        .await.map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    let row = sqlx::query_as::<_, SumUpStatusRow>(
+        "SELECT s.status AS sale_status, p.id AS attempt_id, p.status AS payment_status \
+         FROM pos_sales s JOIN sumup_payment_attempts p ON p.sale_id = s.id \
+         WHERE s.id = $1 ORDER BY p.created_at DESC LIMIT 1",
+    ).bind(sale_id).fetch_optional(&mut *tx).await.map_err(|error| {
+        tracing::error!(%error, sale_id = %sale_id, "SumUp payment status lookup failed");
+        StatusCode::INTERNAL_SERVER_ERROR
+    })?.ok_or(StatusCode::NOT_FOUND)?;
+    tx.commit().await.map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    Ok(Json(SumUpPaymentStatusResponse {
+        sale_id: sale_id.to_string(),
+        sale_status: row.sale_status,
+        payment_attempt_id: row.attempt_id.to_string(),
+        payment_status: row.payment_status,
+    }))
+}
+
+#[derive(Debug, Serialize)]
 pub struct PaymentStartedResponse {
     pub sale_id: String,
     pub payment_attempt_id: String,
