@@ -35,6 +35,32 @@ struct SaleRow {
     status: String,
 }
 
+#[derive(Debug, Serialize)]
+pub struct SumUpReaderConfigResponse {
+    pub enabled: bool,
+    pub reader_id: Option<String>,
+}
+
+/// Exposes only the configured reader identifier and readiness to authenticated
+/// till clients. Provider credentials remain server-side.
+pub async fn sumup_reader_config(
+    State(_state): State<AuthState>,
+    Extension(_context): Extension<AuthContext>,
+) -> Json<SumUpReaderConfigResponse> {
+    let reader_id = std::env::var("SUMUP_READER_ID")
+        .ok()
+        .filter(|value| !value.trim().is_empty());
+    let enabled = sumup_client().is_ok()
+        && std::env::var("SUMUP_PUBLIC_BASE_URL")
+            .ok()
+            .and_then(|value| url::Url::parse(&value).ok())
+            .is_some_and(|url| url.scheme() == "https" && url.host_str().is_some());
+    Json(SumUpReaderConfigResponse {
+        enabled,
+        reader_id: if enabled { reader_id } else { None },
+    })
+}
+
 #[derive(Debug, Deserialize)]
 pub struct StartSumUpPaymentRequest {
     /// Kept explicit so the UI can identify the reader selected by the operator.
@@ -44,11 +70,73 @@ pub struct StartSumUpPaymentRequest {
 }
 
 #[derive(Debug, Serialize)]
+pub struct SumUpPaymentStatusResponse {
+    pub sale_id: String,
+    pub sale_status: String,
+    pub payment_attempt_id: String,
+    pub payment_status: String,
+    pub amount_minor: i64,
+    pub currency: String,
+}
+
+#[derive(FromRow)]
+struct SumUpStatusRow {
+    sale_status: String,
+    attempt_id: uuid::Uuid,
+    payment_status: String,
+    amount_minor: i64,
+    currency: String,
+}
+
+/// Returns the latest persisted attempt state; never infers success from checkout acceptance.
+pub async fn get_sumup_payment_status(
+    State(state): State<AuthState>,
+    Extension(context): Extension<AuthContext>,
+    Path(sale_id): Path<uuid::Uuid>,
+) -> Result<Json<SumUpPaymentStatusResponse>, StatusCode> {
+    let mut tx = auth::begin_tenant_transaction(&state, &context)
+        .await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    let row = sqlx::query_as::<_, SumUpStatusRow>(
+        "SELECT s.status AS sale_status, p.id AS attempt_id, p.status AS payment_status, \
+         s.amount_minor, s.currency FROM pos_sales s \
+         JOIN sumup_payment_attempts p ON p.sale_id = s.id \
+         WHERE s.id = $1 ORDER BY p.created_at DESC LIMIT 1",
+    )
+    .bind(sale_id)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(|error| {
+        tracing::error!(%error, sale_id = %sale_id, "SumUp payment status lookup failed");
+        StatusCode::INTERNAL_SERVER_ERROR
+    })?
+    .ok_or(StatusCode::NOT_FOUND)?;
+    tx.commit()
+        .await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    Ok(Json(SumUpPaymentStatusResponse {
+        sale_id: sale_id.to_string(),
+        sale_status: row.sale_status,
+        payment_attempt_id: row.attempt_id.to_string(),
+        payment_status: row.payment_status,
+        amount_minor: row.amount_minor,
+        currency: row.currency,
+    }))
+}
+
+#[derive(Debug, Serialize)]
 pub struct PaymentStartedResponse {
     pub sale_id: String,
     pub payment_attempt_id: String,
     pub status: &'static str,
     pub provider_message: &'static str,
+}
+
+/// Only a definitive client rejection can safely release the till for another attempt.
+/// Timeouts, conflicts, too-early and rate-limit responses may follow provider acceptance.
+fn is_definitive_checkout_rejection(error: &SumUpError) -> bool {
+    matches!(error, SumUpError::Api { status: 400..=499, .. })
+        && !matches!(error, SumUpError::Api { status: 408 | 409 | 425 | 429, .. })
 }
 
 fn sumup_currency_minor_unit(currency: &str) -> Option<u8> {
@@ -230,17 +318,12 @@ pub async fn start_sumup_payment(
 
     if let Err(error) = client.create_checkout(&checkout).await {
         tracing::error!(%error, sale_id = %sale.id, attempt_id = %attempt.id, "SumUp checkout initiation returned an error");
-        // Only a definitive provider 4xx rejection is safe to mark failed.
+        // Only a definitive provider rejection is safe to mark failed;
+        // HTTP 408/409/425/429 outcomes remain uncertain.
         // A timeout, transport error or provider 5xx may occur after the reader
         // accepted the checkout; leave it pending for reconciliation so a late
         // successful webhook is not discarded and no duplicate charge is started.
-        if matches!(
-            &error,
-            SumUpError::Api {
-                status: 400..=499,
-                ..
-            }
-        ) {
+        if is_definitive_checkout_rejection(&error) {
             let mut failure_tx = state
                 .db
                 .begin()
@@ -332,7 +415,26 @@ pub async fn get_sale(
 
 #[cfg(test)]
 mod tests {
-    use super::sumup_currency_minor_unit;
+    use super::{is_definitive_checkout_rejection, sumup_currency_minor_unit};
+    use tomos_sumup_bridge::SumUpError;
+
+    #[test]
+    fn ambiguous_provider_responses_must_not_release_checkout_for_retry() {
+        for status in [408, 409, 425, 429, 500, 502, 503, 504] {
+            let error = SumUpError::Api { status, body: String::new() };
+            assert!(!is_definitive_checkout_rejection(&error), "HTTP {status} is uncertain");
+        }
+    }
+
+    #[test]
+    fn definitive_provider_rejections_can_fail_checkout_attempt() {
+        for status in [400, 401, 403, 404, 422] {
+            let error = SumUpError::Api { status, body: String::new() };
+            assert!(is_definitive_checkout_rejection(&error), "HTTP {status} is definitive");
+        }
+        assert!(!is_definitive_checkout_rejection(&SumUpError::InvalidRequest("invalid".into())));
+    }
+
 
     #[test]
     fn supported_sumup_currencies_use_their_minor_unit_exponent() {

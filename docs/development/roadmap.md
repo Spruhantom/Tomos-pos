@@ -88,7 +88,8 @@
 - [x] Basic tenant-scoped sale amount records, authenticated Solo checkout initiation and sale-status lookup routes.
 - [x] Successful webhook atomically settles unpaid sale and records payment audit event.
 - [x] Ambiguous network/5xx checkout outcomes remain pending for reconciliation; definitive 4xx provider rejections are marked failed.
-- [ ] Full basket-to-SumUp integration, receipts and provider reconciliation.
+- [x] Till basket-to-SumUp checkout initiation, asynchronous provider status lookup and server-total-based printable card receipt.
+- [ ] Provider reconciliation for uncertain outcomes, failed callback recovery and sandbox end-to-end validation.
 - Sandbox integration for selected card/payment-link providers.
 - Signed webhook processing, idempotency and reconciliation.
 - Provider and terminal capability matrix.
