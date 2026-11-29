@@ -132,6 +132,13 @@ pub struct PaymentStartedResponse {
     pub provider_message: &'static str,
 }
 
+/// Only a definitive client rejection can safely release the till for another attempt.
+/// Timeouts, conflicts, too-early and rate-limit responses may follow provider acceptance.
+fn is_definitive_checkout_rejection(error: &SumUpError) -> bool {
+    matches!(error, SumUpError::Api { status: 400..=499, .. })
+        && !matches!(error, SumUpError::Api { status: 408 | 409 | 425 | 429, .. })
+}
+
 fn sumup_currency_minor_unit(currency: &str) -> Option<u8> {
     match currency {
         "CLP" => Some(0),
@@ -311,17 +318,12 @@ pub async fn start_sumup_payment(
 
     if let Err(error) = client.create_checkout(&checkout).await {
         tracing::error!(%error, sale_id = %sale.id, attempt_id = %attempt.id, "SumUp checkout initiation returned an error");
-        // Only a definitive provider 4xx rejection is safe to mark failed.
+        // Only a definitive provider rejection is safe to mark failed;
+        // HTTP 408/409/425/429 outcomes remain uncertain.
         // A timeout, transport error or provider 5xx may occur after the reader
         // accepted the checkout; leave it pending for reconciliation so a late
         // successful webhook is not discarded and no duplicate charge is started.
-        if matches!(
-            &error,
-            SumUpError::Api {
-                status: 400..=499,
-                ..
-            }
-        ) {
+        if is_definitive_checkout_rejection(&error) {
             let mut failure_tx = state
                 .db
                 .begin()
