@@ -132,7 +132,7 @@ class MainActivity : ComponentActivity() {
         loginLauncher.launch(SumUpLogin.builder(key).build())
     }
 
-    private fun isMerchantLoggedIn(): Boolean = SumUpAPI.isLoggedIn()
+    private fun isMerchantLoggedIn(): Boolean = SumUpAPI.getCurrentMerchant() != null
 
     private fun refreshReaderStatus() {
         val connected = runCatching { SumUpAPI.isCardReaderConnected() }.getOrDefault(false)
@@ -161,9 +161,21 @@ class MainActivity : ComponentActivity() {
             updateStatus("Enter a valid GBP amount of at least £1.00 with no more than two decimal places.")
             return
         }
+        val merchantCurrency = SumUpAPI.getCurrentMerchant()?.currency?.isoCode
+        if (merchantCurrency != BuildConfig.PAYMENT_CURRENCY) {
+            updateStatus("Currency mismatch: merchant uses $merchantCurrency but this build is configured for ${BuildConfig.PAYMENT_CURRENCY}.")
+            return
+        }
+        val currency = runCatching {
+            SumUpPayment.Currency.valueOf(BuildConfig.PAYMENT_CURRENCY)
+        }.getOrNull()
+        if (currency == null) {
+            updateStatus("Unsupported payment currency configured in this build.")
+            return
+        }
         val payment = SumUpPayment.builder()
             .total(value)
-            .currency(SumUpPayment.Currency.GBP)
+            .currency(currency)
             .foreignTransactionId(UUID.randomUUID().toString())
             .configureRetryPolicy(2_000, 60_000, true)
             .build()
