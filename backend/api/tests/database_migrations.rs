@@ -344,10 +344,11 @@ async fn row_level_security_hides_other_tenants_from_runtime_role() {
         .fetch_one(&mut *tx)
         .await
         .expect("product query without tenant context should succeed");
-    let barcodes_without_context: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM pos_product_barcodes")
-        .fetch_one(&mut *tx)
-        .await
-        .expect("barcode query without tenant context should succeed");
+    let barcodes_without_context: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM pos_product_barcodes")
+            .fetch_one(&mut *tx)
+            .await
+            .expect("barcode query without tenant context should succeed");
     let sale_lines_without_context: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM pos_sale_lines")
         .fetch_one(&mut *tx)
         .await
