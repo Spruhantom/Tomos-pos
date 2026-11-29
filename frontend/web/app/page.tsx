@@ -12,7 +12,8 @@ type Invitation = { id: string; email: string; expires_at: string; status: strin
 type Role = { id: string; key: string; display_name: string; is_system: boolean; permissions: string[] };
 type Permission = { key: string; description: string };
 type Section = "overview" | "pos" | "catalogue" | "business" | "staff" | "roles";
-type Product = { id: string; barcode?: string | null; sku: string | null; name: string; description?: string | null; unit_price_minor: number; currency: string; tax_rate_bps: number; is_active: boolean };
+type ProductBarcode = { value: string; symbology: string; is_primary: boolean };
+type Product = { id: string; barcode?: string | null; barcodes?: ProductBarcode[]; sku: string | null; name: string; description?: string | null; unit_price_minor: number; currency: string; tax_rate_bps: number; is_active: boolean };
 type BasketLine = { product: Product; quantity: number };
 type CashReceipt = { sale_id: string; payment_id: string; amount_minor: number; tendered_minor: number; change_minor: number; currency: string; status: string };
 type SumUpReaderConfig = { enabled: boolean; reader_id: string | null };
@@ -57,6 +58,7 @@ export default function Home() {
   const [editingProductId, setEditingProductId] = useState("");
   const [productForm, setProductForm] = useState({ name: "", sku: "", barcode: "", description: "", price: "", currency: "GBP", taxRate: "20" });
   const [catalogueSearch, setCatalogueSearch] = useState("");
+  const [barcodeEntries, setBarcodeEntries] = useState<ProductBarcode[]>([{ value: "", symbology: "EAN_13", is_primary: true }]);
   const [heldSales, setHeldSales] = useState<HeldSale[]>([]);
   const [sumupConfig, setSumupConfig] = useState<SumUpReaderConfig>({ enabled: false, reader_id: null });
   const [sumupAttemptStatus, setSumupAttemptStatus] = useState("");
@@ -344,7 +346,7 @@ export default function Home() {
       // Ask the tenant-scoped API for an exact barcode match so scanning is
       // not limited to the first page of products loaded into the till.
       const matches = await api<Product[]>("products?q=" + encodeURIComponent(barcode), { tenantId });
-      const product = matches.find((item) => item.barcode?.trim() === barcode);
+      const product = matches.find((item) => item.barcode?.trim() === barcode || item.barcodes?.some((entry) => entry.value.trim() === barcode));
       if (!product) {
         setProductSearch(barcode);
         setError("No product matches barcode " + barcode + ". Check the barcode or add it to the product catalogue.");
@@ -553,7 +555,8 @@ export default function Home() {
       const body = {
         name: productForm.name.trim(),
         sku: productForm.sku.trim() || null,
-        barcode: productForm.barcode.trim() || null,
+        barcode: barcodeEntries.find((entry) => entry.is_primary && entry.value.trim())?.value.trim() || null,
+        barcodes: barcodeEntries.filter((entry) => entry.value.trim()).map((entry) => ({ ...entry, value: entry.value.trim() })),
         description: productForm.description.trim() || null,
         unit_price_minor: Math.round(price * 100),
         currency: productForm.currency.toUpperCase(),
@@ -565,6 +568,7 @@ export default function Home() {
       const wasEditing = Boolean(editingProductId);
       setEditingProductId("");
       setProductForm({ name: "", sku: "", barcode: "", description: "", price: "", currency: selectedBusiness?.currency_code ?? "GBP", taxRate: "20" });
+      setBarcodeEntries([{ value: "", symbology: "EAN_13", is_primary: true }]);
       await loadProducts();
       setNotice(wasEditing ? "Product updated." : "Product created.");
     } catch (reason) { setError(reason instanceof ApiError && reason.status === 409 ? "That SKU or barcode is already assigned to another product in this workspace." : errorText(reason)); }
@@ -578,6 +582,7 @@ export default function Home() {
       description: product.description ?? "", price: (product.unit_price_minor / 100).toFixed(2),
       currency: product.currency, taxRate: (product.tax_rate_bps / 100).toString(),
     });
+    setBarcodeEntries(product.barcodes?.length ? product.barcodes : product.barcode ? [{ value: product.barcode, symbology: "CODE_128", is_primary: true }] : [{ value: "", symbology: "EAN_13", is_primary: true }]);
     setError(""); setNotice("");
   }
 
@@ -742,7 +747,7 @@ export default function Home() {
             {cameraError && <p className="alert error" role="alert">{cameraError}</p>}
             <Input label="Search products" value={productSearch} onChange={setProductSearch} />
             <div className="product-grid">
-              {products.filter((product) => (product.name + " " + (product.sku ?? "") + " " + (product.barcode ?? "")).toLowerCase().includes(productSearch.toLowerCase())).map((product) =>
+              {products.filter((product) => (product.name + " " + (product.sku ?? "") + " " + (product.barcode ?? "") + " " + (product.barcodes ?? []).map((entry) => entry.value).join(" ")).toLowerCase().includes(productSearch.toLowerCase())).map((product) =>
                 <button className="product-tile" key={product.id} onClick={() => addToBasket(product)} disabled={busy || !!checkoutSaleId}>
                   <b>{product.name}</b><small>{product.sku || "No SKU"}{product.barcode ? " · " + product.barcode : ""} · {product.tax_rate_bps / 100}% VAT</small><strong>{formatMoney(product.unit_price_minor, product.currency)}</strong>
                 </button>
@@ -795,21 +800,31 @@ export default function Home() {
             <form className="stack" onSubmit={saveProduct}>
               <Input label="Product name" value={productForm.name} onChange={(v) => setProductForm((s) => ({ ...s, name: v }))} required />
               <Input label="SKU (optional)" value={productForm.sku} onChange={(v) => setProductForm((s) => ({ ...s, sku: v }))} />
-              <Input label="Barcode (optional)" value={productForm.barcode} onChange={(v) => setProductForm((s) => ({ ...s, barcode: v }))} />
+              <div className="stack">
+                <div className="pos-heading"><b>Product barcodes</b><button className="quiet" type="button" onClick={() => setBarcodeEntries((old) => [...old, { value: "", symbology: "EAN_13", is_primary: old.length === 0 }])}>Add barcode</button></div>
+                {barcodeEntries.map((entry, index) => <div className="stack divider" key={index}>
+                  <Input label={"Barcode " + (index + 1)} value={entry.value} onChange={(value) => setBarcodeEntries((old) => old.map((item, i) => i === index ? { ...item, value } : item))} />
+                  <label className="field"><span>Barcode format</span><select value={entry.symbology} onChange={(event) => setBarcodeEntries((old) => old.map((item, i) => i === index ? { ...item, symbology: event.target.value } : item))}>
+                    <option value="EAN_13">EAN-13</option><option value="EAN_8">EAN-8</option><option value="UPC_A">UPC-A</option><option value="UPC_E">UPC-E</option><option value="CODE_128">Code 128</option><option value="CODE_39">Code 39</option><option value="QR">QR</option>
+                  </select></label>
+                  <label className="check"><input type="radio" name="primary-barcode" checked={entry.is_primary} onChange={() => setBarcodeEntries((old) => old.map((item, i) => ({ ...item, is_primary: i === index })))} /><span>Primary barcode</span></label>
+                  {barcodeEntries.length > 1 && <button className="quiet danger" type="button" onClick={() => setBarcodeEntries((old) => { const next = old.filter((_, i) => i !== index); if (!next.some((item) => item.is_primary) && next.length) next[0] = { ...next[0], is_primary: true }; return next; })}>Remove barcode</button>}
+                </div>)}
+              </div>
               <label className="field"><span>Description (optional)</span><textarea rows={3} value={productForm.description} onChange={(event) => setProductForm((s) => ({ ...s, description: event.target.value }))} maxLength={1000} /></label>
               <Input label="Unit price" type="number" step="0.01" min={0} value={productForm.price} onChange={(v) => setProductForm((s) => ({ ...s, price: v }))} required />
               <Input label="Currency (ISO 4217)" value={productForm.currency} onChange={(v) => setProductForm((s) => ({ ...s, currency: v.toUpperCase() }))} required />
               <Input label="VAT rate (%)" type="number" step="0.01" min={0} max={100} value={productForm.taxRate} onChange={(v) => setProductForm((s) => ({ ...s, taxRate: v }))} required />
               <div className="pos-actions"><button className="primary" disabled={busy}>{busy ? "Saving…" : editingProductId ? "Save changes" : "Create product"}</button>{editingProductId && <button className="quiet" type="button" onClick={() => { setEditingProductId(""); setProductForm({ name: "", sku: "", barcode: "", description: "", price: "", currency: selectedBusiness?.currency_code ?? "GBP", taxRate: "20" }); }}>Cancel edit</button>}</div>
             </form>
-            <p className="fine">SKU and barcode values must be unique within this workspace. Existing completed sales keep their original product snapshots.</p>
+            <p className="fine">Each product can have up to 20 barcodes. EAN/UPC check digits and Code 39 character rules are checked by the API; barcodes must be unique within this workspace.</p>
           </section>
           <section className="panel">
             <div className="pos-heading"><div><p className="eyebrow">ACTIVE PRODUCTS</p><h3>Catalogue</h3></div><button className="quiet" onClick={() => void loadProducts()} disabled={busy}>Refresh</button></div>
             <Input label="Search name, SKU or barcode" value={catalogueSearch} onChange={setCatalogueSearch} />
             {products.filter((product) => (product.name + " " + (product.sku ?? "") + " " + (product.barcode ?? "")).toLowerCase().includes(catalogueSearch.toLowerCase())).map((product) =>
               <div className="list-row" key={product.id}>
-                <div><b>{product.name}</b><small>{product.sku || "No SKU"} · {product.barcode || "No barcode"} · {product.currency} {(product.unit_price_minor / 100).toFixed(2)} · VAT {product.tax_rate_bps / 100}%</small></div>
+                <div><b>{product.name}</b><small>{product.sku || "No SKU"} · {product.barcodes?.length ?? (product.barcode ? 1 : 0)} barcode(s) · {product.currency} {(product.unit_price_minor / 100).toFixed(2)} · VAT {product.tax_rate_bps / 100}%</small></div>
                 <span className="actions"><button className="quiet" onClick={() => editProduct(product)} disabled={busy}>Edit</button><button className="quiet danger" onClick={() => void archiveProduct(product)} disabled={busy}>Archive</button></span>
               </div>
             )}
