@@ -218,10 +218,10 @@ pub async fn create_product(
         AuditEntityType::Product,
         Some(product.id),
         serde_json::json!({
-            "sku": product.sku,
-            "name": product.name,
+            "sku": &product.sku,
+            "name": &product.name,
             "unit_price_minor": product.unit_price_minor,
-            "currency": product.currency,
+            "currency": &product.currency,
         }),
     )
     .await
@@ -329,7 +329,7 @@ pub async fn update_product(
         Some(product_id),
         serde_json::json!({
             "sku": product.sku,
-            "barcode": product.barcode,
+            "barcode": &product.barcode,
             "name": product.name,
             "unit_price_minor": product.unit_price_minor,
             "currency": product.currency,
