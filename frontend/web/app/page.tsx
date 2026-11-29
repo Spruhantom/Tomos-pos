@@ -62,6 +62,7 @@ export default function Home() {
   const [catalogueSearch, setCatalogueSearch] = useState("");
   const [barcodeEntries, setBarcodeEntries] = useState<ProductBarcode[]>([{ value: "", symbology: "EAN_13", is_primary: true }]);
   const [stockLocationId, setStockLocationId] = useState("");
+  const [posLocationId, setPosLocationId] = useState("");
   const [stockCount, setStockCount] = useState<StockCount | null>(null);
   const [heldSales, setHeldSales] = useState<HeldSale[]>([]);
   const [sumupConfig, setSumupConfig] = useState<SumUpReaderConfig>({ enabled: false, reader_id: null });
@@ -158,6 +159,12 @@ export default function Home() {
   }, [tenantId, businessId]);
 
   useEffect(() => { void loadLocations(); }, [loadLocations]);
+
+  useEffect(() => {
+    setPosLocationId((current) => locations.some((location) => location.id === current && location.is_active)
+      ? current
+      : (locations.find((location) => location.is_active)?.id ?? ""));
+  }, [locations]);
 
   const loadStaff = useCallback(async () => {
     if (!tenantId) return;
@@ -416,7 +423,7 @@ export default function Home() {
   }
 
   async function startSumUpPayment() {
-    if (!tenantId || !basket.length || !sumupConfig.enabled || !sumupConfig.reader_id || busy) return;
+    if (!tenantId || !basket.length || !posLocationId || !sumupConfig.enabled || !sumupConfig.reader_id || busy) return;
     if (sumupAttemptStatus === "pending" || sumupAttemptStatus === "pending_reconciliation") {
       setError("A SumUp checkout is already awaiting a result. Check its status before trying another payment.");
       return;
@@ -427,7 +434,7 @@ export default function Home() {
       if (!saleId) {
         const sale = await api<{ id: string; amount_minor: number; currency: string; lines: Array<{ product_id: string; name: string; sku: string | null; quantity: number; unit_price_minor: number; tax_rate_bps: number }> }>("sales/basket", {
           method: "POST", tenantId,
-          body: { lines: basket.map((line) => ({ product_id: line.product.id, quantity: line.quantity })) },
+          body: { location_id: posLocationId, lines: basket.map((line) => ({ product_id: line.product.id, quantity: line.quantity })) },
         });
         saleId = sale.id;
         const snapshots = sale.lines.map((line) => ({ product: { id: line.product_id, name: line.name, sku: line.sku, unit_price_minor: line.unit_price_minor, currency: sale.currency, tax_rate_bps: line.tax_rate_bps, is_active: true }, quantity: line.quantity }));
@@ -477,7 +484,7 @@ export default function Home() {
   }
 
   async function collectCash() {
-    if (!tenantId || !basket.length || busy) return;
+    if (!tenantId || !basket.length || !posLocationId || busy) return;
     const tenderedMinor = Math.round(Number(tendered) * 100);
     if (!Number.isSafeInteger(tenderedMinor) || tenderedMinor <= 0) {
       setError("Enter a valid cash amount received.");
@@ -827,6 +834,11 @@ export default function Home() {
           </section>
           <section className="panel basket-panel">
             <p className="eyebrow">CURRENT SALE</p><h3>Basket</h3>
+            <label className="field"><span>Sale location (stock will be deducted here)</span><select value={posLocationId} onChange={(event) => setPosLocationId(event.target.value)} disabled={!!checkoutSaleId || busy}>
+              <option value="">Choose a location</option>
+              {locations.filter((location) => location.is_active).map((location) => <option key={location.id} value={location.id}>{location.name}</option>)}
+            </select></label>
+            {!locations.some((location) => location.is_active) && <p className="fine">Create an active business location before taking product sales.</p>}
             {basket.map((line) => <div className="basket-row" key={line.product.id}>
               <div className="basket-description"><b>{line.product.name}</b><small>{formatMoney(line.product.unit_price_minor, line.product.currency)} each</small></div>
               <div className="quantity-controls"><button aria-label={"Remove one " + line.product.name} onClick={() => setBasketQuantity(line.product.id, line.quantity - 1)} disabled={!!checkoutSaleId}>−</button><span>{line.quantity}</span><button aria-label={"Add one " + line.product.name} onClick={() => setBasketQuantity(line.product.id, line.quantity + 1)} disabled={!!checkoutSaleId}>+</button><button className="remove-line" aria-label={"Remove " + line.product.name} onClick={() => setBasketQuantity(line.product.id, 0)} disabled={!!checkoutSaleId}>×</button></div>
@@ -837,8 +849,8 @@ export default function Home() {
             <label className="field"><span>Cash received ({basketCurrency})</span><input inputMode="decimal" type="number" min="0" step="0.01" value={tendered} onChange={(event) => setTendered(event.target.value)} placeholder="0.00" /></label>
             <div className="cash-shortcuts">{[basketTotal, 5000, 10000, 20000].filter((value, index, values) => value > 0 && values.indexOf(value) === index).map((value) => <button className="secondary" key={value} onClick={() => setTendered((value / 100).toFixed(2))}>{formatMoney(value)}</button>)}</div>
             <div className="field"><label htmlFor="held-sale-title">Held basket name (optional)</label><input id="held-sale-title" value={heldSaleTitle} onChange={(event) => setHeldSaleTitle(event.target.value)} maxLength={120} placeholder="e.g. Customer collection" disabled={!!checkoutSaleId} /></div>
-            <div className="pos-actions"><button className="secondary" onClick={() => void saveHeldSale()} disabled={!basket.length || busy || !!checkoutSaleId}>Save basket for later</button><button className="quiet danger" onClick={cancelBasket} disabled={!basket.length || busy || !!checkoutSaleId}>Clear basket</button><button className="primary" onClick={() => void collectCash()} disabled={!basket.length || busy || !tendered || sumupNeedsReconciliation || sumupAttemptStatus === "pending" || sumupAttemptStatus === "pending_reconciliation"}>{busy ? "Processing…" : "Take cash payment"}</button>
-              <button className="secondary" onClick={() => void startSumUpPayment()} disabled={!basket.length || busy || !sumupConfig.enabled || !sumupConfig.reader_id || sumupNeedsReconciliation || sumupAttemptStatus === "pending" || sumupAttemptStatus === "pending_reconciliation"}>{busy ? "Processing…" : "Take card payment (SumUp)"}</button></div>
+            <div className="pos-actions"><button className="secondary" onClick={() => void saveHeldSale()} disabled={!basket.length || busy || !!checkoutSaleId}>Save basket for later</button><button className="quiet danger" onClick={cancelBasket} disabled={!basket.length || busy || !!checkoutSaleId}>Clear basket</button><button className="primary" onClick={() => void collectCash()} disabled={!basket.length || !posLocationId || busy || !tendered || sumupNeedsReconciliation || sumupAttemptStatus === "pending" || sumupAttemptStatus === "pending_reconciliation"}>{busy ? "Processing…" : "Take cash payment"}</button>
+              <button className="secondary" onClick={() => void startSumUpPayment()} disabled={!basket.length || !posLocationId || busy || !sumupConfig.enabled || !sumupConfig.reader_id || sumupNeedsReconciliation || sumupAttemptStatus === "pending" || sumupAttemptStatus === "pending_reconciliation"}>{busy ? "Processing…" : "Take card payment (SumUp)"}</button></div>
             {!sumupConfig.enabled && <p className="fine">SumUp is not configured on the server. Cash checkout remains available.</p>}
             {checkoutSaleId && <p className="fine">An unpaid sale has been created. Retry payment here; do not create a duplicate sale.</p>}
             {(sumupAttemptStatus === "pending" || sumupAttemptStatus === "pending_reconciliation") && <div className="notice"><b>Card checkout awaiting result</b><p>{sumupAttemptStatus === "pending_reconciliation" ? "The request outcome was uncertain. Do not start another attempt until the provider state is checked." : "The reader accepted checkout. The sale remains unpaid until SumUp confirms the final result."}</p><button className="secondary" onClick={() => void checkSumUpPayment()} disabled={busy}>Check card payment status</button></div>}
