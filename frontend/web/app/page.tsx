@@ -498,7 +498,7 @@ export default function Home() {
       if (!saleId) {
         const sale = await api<{ id: string; amount_minor: number; currency: string; lines: Array<{ product_id: string; name: string; sku: string | null; quantity: number; unit_price_minor: number; tax_rate_bps: number }> }>("sales/basket", {
           method: "POST", tenantId,
-          body: { lines: basket.map((line) => ({ product_id: line.product.id, quantity: line.quantity })) },
+          body: { location_id: posLocationId, lines: basket.map((line) => ({ product_id: line.product.id, quantity: line.quantity })) },
         });
         saleId = sale.id;
         const snapshots = sale.lines.map((line) => ({ product: { id: line.product_id, name: line.name, sku: line.sku, unit_price_minor: line.unit_price_minor, currency: sale.currency, tax_rate_bps: line.tax_rate_bps, is_active: true }, quantity: line.quantity }));
