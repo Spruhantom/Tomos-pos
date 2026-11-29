@@ -53,7 +53,9 @@ pub async fn create_pairing_code(
         StatusCode::INTERNAL_SERVER_ERROR
     })?;
 
-    tx.commit().await.map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    tx.commit()
+        .await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
     Ok(Json(CreatePairingCodeResponse {
         pairing_code: code,
         expires_in_seconds: PAIRING_CODE_TTL_SECONDS,
@@ -87,12 +89,20 @@ pub async fn redeem_pairing_code(
     if code.len() != 64 || !code.bytes().all(|byte| byte.is_ascii_hexdigit()) {
         return Err(StatusCode::BAD_REQUEST);
     }
-    let label = request.label.as_deref().unwrap_or("Android companion").trim();
+    let label = request
+        .label
+        .as_deref()
+        .unwrap_or("Android companion")
+        .trim();
     if label.is_empty() || label.chars().count() > 80 {
         return Err(StatusCode::BAD_REQUEST);
     }
 
-    let mut tx = state.db.begin().await.map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+    let mut tx = state
+        .db
+        .begin()
+        .await
+        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
     let record = sqlx::query_as::<_, PairingCodeRow>(
         "SELECT id, tenant_id, created_by FROM companion_pairing_codes  
          WHERE code_hash = $1 AND consumed_at IS NULL AND expires_at > now()",
@@ -140,8 +150,7 @@ pub async fn redeem_pairing_code(
     })?;
 
     sqlx::query(
-        "INSERT INTO audit_events (tenant_id, actor_user_id, event_type, entity_type, entity_id, event_data)  
-         VALUES ($1, $2, 'companion.paired', 'companion_device', $3, jsonb_build_object('label', $4))",
+        "INSERT INTO audit_events (tenant_id, actor_user_id, event_type, entity_type, entity_id, event_data) VALUES ($1, $2, 'companion.paired', 'companion_device', $3, jsonb_build_object('label', $4))",
     )
     .bind(record.tenant_id)
     .bind(record.created_by)
@@ -154,7 +163,9 @@ pub async fn redeem_pairing_code(
         StatusCode::SERVICE_UNAVAILABLE
     })?;
 
-    tx.commit().await.map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+    tx.commit()
+        .await
+        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
     Ok(Json(RedeemPairingCodeResponse {
         device_id: device_id.to_string(),
         label: label.to_owned(),
@@ -188,7 +199,9 @@ pub async fn list_devices(
         tracing::error!(%error, "companion device listing failed");
         StatusCode::INTERNAL_SERVER_ERROR
     })?;
-    tx.commit().await.map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    tx.commit()
+        .await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
     Ok(Json(devices))
 }
 
