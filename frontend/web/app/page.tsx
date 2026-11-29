@@ -11,8 +11,8 @@ type Member = { membership_id: string; email: string; display_name: string; stat
 type Invitation = { id: string; email: string; expires_at: string; status: string };
 type Role = { id: string; key: string; display_name: string; is_system: boolean; permissions: string[] };
 type Permission = { key: string; description: string };
-type Section = "overview" | "pos" | "business" | "staff" | "roles";
-type Product = { id: string; barcode?: string | null; sku: string | null; name: string; unit_price_minor: number; currency: string; tax_rate_bps: number; is_active: boolean };
+type Section = "overview" | "pos" | "catalogue" | "business" | "staff" | "roles";
+type Product = { id: string; barcode?: string | null; sku: string | null; name: string; description?: string | null; unit_price_minor: number; currency: string; tax_rate_bps: number; is_active: boolean };
 type BasketLine = { product: Product; quantity: number };
 type CashReceipt = { sale_id: string; payment_id: string; amount_minor: number; tendered_minor: number; change_minor: number; currency: string; status: string };
 type SumUpReaderConfig = { enabled: boolean; reader_id: string | null };
@@ -42,7 +42,7 @@ export default function Home() {
   const [roles, setRoles] = useState<Role[]>([]);
   const [permissions, setPermissions] = useState<Permission[]>([]);
   const [section, setSection] = useState<Section>("overview");
-  const [products, setProducts] = useState<Product[]>([]);
+  const [products, setProducts] = useState<Product[]>([]);\n  const [editingProductId, setEditingProductId] = useState("");\n  const [productForm, setProductForm] = useState({ name: "", sku: "", barcode: "", description: "", price: "", currency: "GBP", taxRate: "20" });\n  const [catalogueSearch, setCatalogueSearch] = useState("");
   const [heldSales, setHeldSales] = useState<HeldSale[]>([]);
   const [sumupConfig, setSumupConfig] = useState<SumUpReaderConfig>({ enabled: false, reader_id: null });
   const [sumupAttemptStatus, setSumupAttemptStatus] = useState("");
@@ -207,7 +207,7 @@ export default function Home() {
     }
   }, [tenantId, basket.length, checkoutSaleId]);
 
-  useEffect(() => { if (section === "pos") { void loadProducts(); void loadHeldSales(); void loadSumUpConfig(); void loadActiveCheckout(); } }, [section, loadProducts, loadHeldSales, loadSumUpConfig, loadActiveCheckout]);
+  useEffect(() => { if (section === "pos" || section === "catalogue") void loadProducts(); if (section === "pos") { void loadHeldSales(); void loadSumUpConfig(); void loadActiveCheckout(); } }, [section, loadProducts, loadHeldSales, loadSumUpConfig, loadActiveCheckout]);
 
   const basketTotal = basket.reduce((sum, line) => sum + line.product.unit_price_minor * line.quantity, 0);
   const basketCurrency = basket[0]?.product.currency ?? selectedBusiness?.currency_code ?? "GBP";
@@ -434,6 +434,58 @@ export default function Home() {
     setUser(null); setTenants([]); setTenantId(""); setBusinesses([]); setBusinessId(""); setBusy(false);
   }
 
+  async function saveProduct(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const price = Number(productForm.price);
+    const taxRate = Number(productForm.taxRate);
+    if (!Number.isFinite(price) || price < 0 || !Number.isFinite(taxRate) || taxRate < 0 || taxRate > 100) {
+      setError("Enter a valid non-negative price and VAT rate between 0 and 100%.");
+      return;
+    }
+    setBusy(true); setError("");
+    try {
+      const body = {
+        name: productForm.name.trim(),
+        sku: productForm.sku.trim() || null,
+        barcode: productForm.barcode.trim() || null,
+        description: productForm.description.trim() || null,
+        unit_price_minor: Math.round(price * 100),
+        currency: productForm.currency.toUpperCase(),
+        tax_rate_bps: Math.round(taxRate * 100),
+      };
+      await api<Product>(editingProductId ? "products/" + editingProductId : "products", {
+        method: editingProductId ? "PUT" : "POST", tenantId, body,
+      });
+      setEditingProductId("");
+      setProductForm({ name: "", sku: "", barcode: "", description: "", price: "", currency: selectedBusiness?.currency_code ?? "GBP", taxRate: "20" });
+      await loadProducts();
+      setNotice(editingProductId ? "Product updated." : "Product created.");
+    } catch (reason) { setError(reason instanceof ApiError && reason.status === 409 ? "That SKU or barcode is already assigned to another product in this workspace." : errorText(reason)); }
+    finally { setBusy(false); }
+  }
+
+  function editProduct(product: Product) {
+    setEditingProductId(product.id);
+    setProductForm({
+      name: product.name, sku: product.sku ?? "", barcode: product.barcode ?? "",
+      description: product.description ?? "", price: (product.unit_price_minor / 100).toFixed(2),
+      currency: product.currency, taxRate: (product.tax_rate_bps / 100).toString(),
+    });
+    setError(""); setNotice("");
+  }
+
+  async function archiveProduct(product: Product) {
+    if (!window.confirm("Archive " + product.name + "? It will disappear from new till sales, but existing sale records remain unchanged.")) return;
+    setBusy(true); setError("");
+    try {
+      await api("products/" + product.id, { method: "DELETE", tenantId });
+      await loadProducts();
+      setNotice(product.name + " archived.");
+      if (editingProductId === product.id) setEditingProductId("");
+    } catch (reason) { setError(errorText(reason)); }
+    finally { setBusy(false); }
+  }
+
   async function saveBusiness(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); if (!selectedBusiness) return; setBusy(true); setError("");
     try {
@@ -527,7 +579,7 @@ export default function Home() {
   </section></main>;
 
   const nav: { id: Section; label: string }[] = [
-    { id: "overview", label: "Overview" }, { id: "pos", label: "Till / checkout" }, { id: "business", label: "Business & locations" },
+    { id: "overview", label: "Overview" }, { id: "pos", label: "Till / checkout" }, { id: "catalogue", label: "Product catalogue" }, { id: "business", label: "Business & locations" },
     { id: "staff", label: "Staff" }, { id: "roles", label: "Roles & permissions" },
   ];
 
@@ -619,6 +671,34 @@ export default function Home() {
             <p className="fine">Payment ID: {receipt.payment_id}</p>
             <button className="secondary" onClick={() => window.print()}>Print receipt</button>
           </section>}
+        </div>}
+
+        {section === "catalogue" && <div className="columns">
+          <section className="panel">
+            <p className="eyebrow">PRODUCT MANAGEMENT</p><h3>{editingProductId ? "Edit product" : "Add a product"}</h3>
+            <form className="stack" onSubmit={saveProduct}>
+              <Input label="Product name" value={productForm.name} onChange={(v) => setProductForm((s) => ({ ...s, name: v }))} required />
+              <Input label="SKU (optional)" value={productForm.sku} onChange={(v) => setProductForm((s) => ({ ...s, sku: v }))} />
+              <Input label="Barcode (optional)" value={productForm.barcode} onChange={(v) => setProductForm((s) => ({ ...s, barcode: v }))} />
+              <label className="field"><span>Description (optional)</span><textarea rows={3} value={productForm.description} onChange={(event) => setProductForm((s) => ({ ...s, description: event.target.value }))} maxLength={1000} /></label>
+              <Input label="Unit price" type="number" value={productForm.price} onChange={(v) => setProductForm((s) => ({ ...s, price: v }))} required />
+              <Input label="Currency (ISO 4217)" value={productForm.currency} onChange={(v) => setProductForm((s) => ({ ...s, currency: v.toUpperCase() }))} required />
+              <Input label="VAT rate (%)" type="number" value={productForm.taxRate} onChange={(v) => setProductForm((s) => ({ ...s, taxRate: v }))} required />
+              <div className="pos-actions"><button className="primary" disabled={busy}>{busy ? "Saving…" : editingProductId ? "Save changes" : "Create product"}</button>{editingProductId && <button className="quiet" type="button" onClick={() => { setEditingProductId(""); setProductForm({ name: "", sku: "", barcode: "", description: "", price: "", currency: selectedBusiness?.currency_code ?? "GBP", taxRate: "20" }); }}>Cancel edit</button>}</div>
+            </form>
+            <p className="fine">SKU and barcode values must be unique within this workspace. Existing completed sales keep their original product snapshots.</p>
+          </section>
+          <section className="panel">
+            <div className="pos-heading"><div><p className="eyebrow">ACTIVE PRODUCTS</p><h3>Catalogue</h3></div><button className="quiet" onClick={() => void loadProducts()} disabled={busy}>Refresh</button></div>
+            <Input label="Search name, SKU or barcode" value={catalogueSearch} onChange={setCatalogueSearch} />
+            {products.filter((product) => (product.name + " " + (product.sku ?? "") + " " + (product.barcode ?? "")).toLowerCase().includes(catalogueSearch.toLowerCase())).map((product) =>
+              <div className="list-row" key={product.id}>
+                <div><b>{product.name}</b><small>{product.sku || "No SKU"} · {product.barcode || "No barcode"} · {product.currency} {(product.unit_price_minor / 100).toFixed(2)} · VAT {product.tax_rate_bps / 100}%</small></div>
+                <span className="actions"><button className="quiet" onClick={() => editProduct(product)} disabled={busy}>Edit</button><button className="quiet danger" onClick={() => void archiveProduct(product)} disabled={busy}>Archive</button></span>
+              </div>
+            )}
+            {!products.length && <p className="muted">No active products yet. Add your first product using the form.</p>}
+          </section>
         </div>}
 
         {section === "business" && <div className="columns">
