@@ -42,7 +42,11 @@ export default function Home() {
   const [permissions, setPermissions] = useState<Permission[]>([]);
   const [section, setSection] = useState<Section>("overview");
   const [products, setProducts] = useState<Product[]>([]);
-  const [heldSales, setHeldSales] = useState<HeldSale[]>([]);\n  const [sumupConfig, setSumupConfig] = useState<SumUpReaderConfig>({ enabled: false, reader_id: null });\n  const [sumupAttemptStatus, setSumupAttemptStatus] = useState("");\n  const [sumupAttemptId, setSumupAttemptId] = useState("");\n  const [cardReceipt, setCardReceipt] = useState<CardReceipt | null>(null);
+  const [heldSales, setHeldSales] = useState<HeldSale[]>([]);
+  const [sumupConfig, setSumupConfig] = useState<SumUpReaderConfig>({ enabled: false, reader_id: null });
+  const [sumupAttemptStatus, setSumupAttemptStatus] = useState("");
+  const [sumupAttemptId, setSumupAttemptId] = useState("");
+  const [cardReceipt, setCardReceipt] = useState<CardReceipt | null>(null);
   const [heldSaleTitle, setHeldSaleTitle] = useState("");
   const [resumedHeldSaleId, setResumedHeldSaleId] = useState("");
   const [basket, setBasket] = useState<BasketLine[]>([]);
@@ -150,7 +154,13 @@ export default function Home() {
     } catch (reason) { setError(errorText(reason)); }
   }, [tenantId]);
 
-  const loadSumUpConfig = useCallback(async () => {\n    if (!tenantId) return;\n    try { setSumupConfig(await api<SumUpReaderConfig>("payments/sumup/config", { tenantId })); }\n    catch { setSumupConfig({ enabled: false, reader_id: null }); }\n  }, [tenantId]);\n\n  const loadHeldSales = useCallback(async () => {
+  const loadSumUpConfig = useCallback(async () => {
+    if (!tenantId) return;
+    try { setSumupConfig(await api<SumUpReaderConfig>("payments/sumup/config", { tenantId })); }
+    catch { setSumupConfig({ enabled: false, reader_id: null }); }
+  }, [tenantId]);
+
+  const loadHeldSales = useCallback(async () => {
     if (!tenantId) return;
     try {
       const result = await api<HeldSale[]>("held-sales", { tenantId });
