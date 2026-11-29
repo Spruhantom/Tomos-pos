@@ -19,6 +19,8 @@ pub enum AuditEventType {
     RolePermissionsChanged,
     SaleCreated,
     SalePaid,
+    HeldSaleSaved,
+    HeldSaleDeleted,
     ProductCreated,
 }
 
@@ -38,6 +40,8 @@ impl AuditEventType {
             Self::RolePermissionsChanged => "role.permissions_changed",
             Self::SaleCreated => "sale.created",
             Self::SalePaid => "sale.paid",
+            Self::HeldSaleSaved => "sale.held",
+            Self::HeldSaleDeleted => "sale.held_deleted",
             Self::ProductCreated => "catalogue.product_created",
         }
     }
@@ -52,6 +56,7 @@ pub enum AuditEntityType {
     Membership,
     Role,
     Sale,
+    HeldSale,
     Product,
 }
 
@@ -64,6 +69,7 @@ impl AuditEntityType {
             Self::Membership => "membership",
             Self::Role => "role",
             Self::Sale => "sale",
+            Self::HeldSale => "held_sale",
             Self::Product => "product",
         }
     }

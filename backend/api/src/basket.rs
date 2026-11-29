@@ -61,15 +61,15 @@ struct ProductSnapshot {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct CalculatedAmounts {
-    net_minor: i64,
-    tax_minor: i64,
-    gross_minor: i64,
+pub(crate) struct CalculatedAmounts {
+    pub(crate) net_minor: i64,
+    pub(crate) tax_minor: i64,
+    pub(crate) gross_minor: i64,
 }
 
 /// Catalogue prices are VAT-inclusive. Tax is rounded half-up per sale line,
 /// using integer arithmetic only; no floating-point values enter the ledger.
-fn calculate_amounts(
+pub(crate) fn calculate_amounts(
     unit_price_minor: i64,
     quantity: u32,
     tax_rate_bps: i32,

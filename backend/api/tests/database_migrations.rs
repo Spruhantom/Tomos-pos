@@ -52,6 +52,8 @@ async fn migrations_create_identity_schema_and_tenant_policies() {
         "pos_products",
         "pos_sale_lines",
         "pos_cash_payments",
+        "pos_held_sales",
+        "pos_held_sale_lines",
     ] {
         let exists: bool =
             sqlx::query_scalar("SELECT to_regclass(format('public.%I', $1)) IS NOT NULL")
@@ -78,12 +80,14 @@ async fn migrations_create_identity_schema_and_tenant_policies() {
         "pos_products",
         "pos_sale_lines",
         "pos_cash_payments",
+        "pos_held_sales",
+        "pos_held_sale_lines",
     ])
     .fetch_one(&pool)
     .await
     .expect("row-level security metadata query should succeed");
 
-    assert_eq!(protected_tables, 10, "tenant-owned tables must enable RLS");
+    assert_eq!(protected_tables, 12, "tenant-owned tables must enable RLS");
 
     pool.close().await;
 }
@@ -111,7 +115,7 @@ async fn row_level_security_hides_other_tenants_from_runtime_role() {
 
     sqlx::query(
         "GRANT SELECT ON tenants, businesses, business_locations, tenant_memberships, audit_events, \
-         pos_sales, pos_products, pos_sale_lines, pos_cash_payments, sumup_payment_attempts TO tomos_pos_rls_test",
+         pos_sales, pos_products, pos_sale_lines, pos_cash_payments, pos_held_sales, pos_held_sale_lines, sumup_payment_attempts TO tomos_pos_rls_test",
     )
     .execute(&pool)
     .await
@@ -221,6 +225,29 @@ async fn row_level_security_hides_other_tenants_from_runtime_role() {
         .execute(&pool)
         .await
         .expect("tenant sale-line snapshot should be created");
+
+        let held_id: uuid::Uuid = sqlx::query_scalar(
+            "INSERT INTO pos_held_sales (tenant_id, title, currency, net_minor, tax_minor, amount_minor, created_by, updated_by) \
+             VALUES ($1, 'Held basket test', 'GBP', 999, 0, 999, $2, $2) RETURNING id",
+        )
+        .bind(tenant_id)
+        .bind(user_id)
+        .fetch_one(&pool)
+        .await
+        .expect("tenant held sale should be created");
+        sqlx::query(
+            "INSERT INTO pos_held_sale_lines \
+             (tenant_id, held_sale_id, product_id, product_name, product_sku, quantity, unit_price_minor, tax_rate_bps, net_minor, tax_minor, gross_minor) \
+             VALUES ($1, $2, $3, $4, $5, 1, 999, 0, 999, 0, 999)",
+        )
+        .bind(tenant_id)
+        .bind(held_id)
+        .bind(product_id)
+        .bind(name)
+        .bind(sku)
+        .execute(&pool)
+        .await
+        .expect("tenant held sale line should be created");
     }
 
     for (tenant_id, user_id, sale_id) in [(tenant_a, user_a, sale_a), (tenant_b, user_b, sale_b)] {
@@ -305,6 +332,15 @@ async fn row_level_security_hides_other_tenants_from_runtime_role() {
         .fetch_one(&mut *tx)
         .await
         .expect("cash payment query without tenant context should succeed");
+    let held_without_context: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM pos_held_sales")
+        .fetch_one(&mut *tx)
+        .await
+        .expect("held sale query without tenant context should succeed");
+    let held_lines_without_context: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM pos_held_sale_lines")
+            .fetch_one(&mut *tx)
+            .await
+            .expect("held sale line query without tenant context should succeed");
     assert_eq!(
         sales_without_context, 0,
         "no tenant context must hide sales"
@@ -324,6 +360,14 @@ async fn row_level_security_hides_other_tenants_from_runtime_role() {
     assert_eq!(
         cash_without_context, 0,
         "no tenant context must hide cash payments"
+    );
+    assert_eq!(
+        held_without_context, 0,
+        "no tenant context must hide held sales"
+    );
+    assert_eq!(
+        held_lines_without_context, 0,
+        "no tenant context must hide held sale lines"
     );
 
     let without_context: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM businesses")
@@ -361,6 +405,14 @@ async fn row_level_security_hides_other_tenants_from_runtime_role() {
         .fetch_one(&mut *tx)
         .await
         .expect("tenant-scoped cash payment query should succeed");
+    let visible_held: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM pos_held_sales")
+        .fetch_one(&mut *tx)
+        .await
+        .expect("tenant-scoped held sale query should succeed");
+    let visible_held_lines: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM pos_held_sale_lines")
+        .fetch_one(&mut *tx)
+        .await
+        .expect("tenant-scoped held sale line query should succeed");
     assert_eq!(visible_sales, 1, "tenant A must see only its own sale");
     assert_eq!(
         visible_attempts, 1,
@@ -377,6 +429,11 @@ async fn row_level_security_hides_other_tenants_from_runtime_role() {
     assert_eq!(
         visible_cash, 1,
         "tenant A must see only its own cash payment"
+    );
+    assert_eq!(visible_held, 1, "tenant A must see only its own held sale");
+    assert_eq!(
+        visible_held_lines, 1,
+        "tenant A must see only its own held sale line"
     );
 
     let visible: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM businesses")

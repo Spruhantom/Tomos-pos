@@ -15,6 +15,7 @@ type Section = "overview" | "pos" | "business" | "staff" | "roles";
 type Product = { id: string; sku: string | null; name: string; unit_price_minor: number; currency: string; tax_rate_bps: number; is_active: boolean };
 type BasketLine = { product: Product; quantity: number };
 type CashReceipt = { sale_id: string; payment_id: string; amount_minor: number; tendered_minor: number; change_minor: number; currency: string; status: string };
+type HeldSale = { id: string; title: string; currency: string; net_minor: number; tax_minor: number; amount_minor: number; line_count: number; updated_at: string; lines: Array<{ product_id: string; name: string; sku: string | null; quantity: number; unit_price_minor: number; tax_rate_bps: number; net_minor: number; tax_minor: number; gross_minor: number }> };
 
 function errorText(reason: unknown) {
   if (reason instanceof ApiError && reason.status === 401) return "Your session has expired. Sign in again.";
@@ -38,6 +39,9 @@ export default function Home() {
   const [permissions, setPermissions] = useState<Permission[]>([]);
   const [section, setSection] = useState<Section>("overview");
   const [products, setProducts] = useState<Product[]>([]);
+  const [heldSales, setHeldSales] = useState<HeldSale[]>([]);
+  const [heldSaleTitle, setHeldSaleTitle] = useState("");
+  const [resumedHeldSaleId, setResumedHeldSaleId] = useState("");
   const [basket, setBasket] = useState<BasketLine[]>([]);
   const [productSearch, setProductSearch] = useState("");
   const [tendered, setTendered] = useState("");
@@ -143,7 +147,15 @@ export default function Home() {
     } catch (reason) { setError(errorText(reason)); }
   }, [tenantId]);
 
-  useEffect(() => { if (section === "pos") void loadProducts(); }, [section, loadProducts]);
+  const loadHeldSales = useCallback(async () => {
+    if (!tenantId) return;
+    try {
+      const result = await api<HeldSale[]>("held-sales", { tenantId });
+      setHeldSales(result);
+    } catch (reason) { setError(errorText(reason)); }
+  }, [tenantId]);
+
+  useEffect(() => { if (section === "pos") { void loadProducts(); void loadHeldSales(); } }, [section, loadProducts, loadHeldSales]);
 
   const basketTotal = basket.reduce((sum, line) => sum + line.product.unit_price_minor * line.quantity, 0);
   const basketCurrency = basket[0]?.product.currency ?? selectedBusiness?.currency_code ?? "GBP";
@@ -168,6 +180,52 @@ export default function Home() {
   function setBasketQuantity(productId: string, quantity: number) {
     if (checkoutSaleId) return;
     setBasket((old) => quantity <= 0 ? old.filter((line) => line.product.id !== productId) : old.map((line) => line.product.id === productId ? { ...line, quantity: Math.min(10000, quantity) } : line));
+  }
+
+  async function saveHeldSale() {
+    if (!tenantId || !basket.length || checkoutSaleId || busy) return;
+    setBusy(true); setError("");
+    try {
+      await api<HeldSale>(resumedHeldSaleId ? "held-sales/" + resumedHeldSaleId : "held-sales", {
+        method: resumedHeldSaleId ? "PUT" : "POST", tenantId,
+        body: { title: heldSaleTitle.trim(), lines: basket.map((line) => ({ product_id: line.product.id, quantity: line.quantity })) },
+      });
+      setBasket([]); setTendered(""); setHeldSaleTitle(""); setResumedHeldSaleId("");
+      await loadHeldSales();
+      setNotice("Basket saved. It is held separately from completed sales.");
+    } catch (reason) { setError(errorText(reason)); }
+    finally { setBusy(false); }
+  }
+
+  function resumeHeldSale(held: HeldSale) {
+    if (basket.length || checkoutSaleId) {
+      setError("Clear or complete the current basket before resuming a held sale.");
+      return;
+    }
+    setResumedHeldSaleId(held.id);
+    setBasket(held.lines.map((line) => ({
+      product: {
+        id: line.product_id, name: line.name, sku: line.sku,
+        unit_price_minor: line.unit_price_minor, currency: held.currency,
+        tax_rate_bps: line.tax_rate_bps, is_active: true,
+      },
+      quantity: line.quantity,
+    })));
+    setHeldSaleTitle(held.title);
+    setTendered("");
+    setReceipt(null);
+    setNotice("Held basket resumed. Review the items and take payment when ready.");
+  }
+
+  async function deleteHeldSale(id: string) {
+    if (!window.confirm("Delete this held basket? This does not affect completed sales.")) return;
+    setBusy(true);
+    try {
+      await api("held-sales/" + id, { method: "DELETE", tenantId });
+      await loadHeldSales();
+      setNotice("Held basket deleted.");
+    } catch (reason) { setError(errorText(reason)); }
+    finally { setBusy(false); }
   }
 
   async function collectCash() {
@@ -197,6 +255,15 @@ export default function Home() {
       });
       setReceipt(paid);
       setReceiptLines(saleLinesForReceipt);
+      if (resumedHeldSaleId) {
+        try {
+          await api("held-sales/" + resumedHeldSaleId, { method: "DELETE", tenantId });
+          await loadHeldSales();
+        } catch {
+          setNotice("Payment recorded. The held basket could not be removed automatically; delete it from Saved for later.");
+        }
+      }
+      setResumedHeldSaleId("");
       setBasket([]);
       setPendingSaleLines([]);
       setTendered("");
@@ -215,6 +282,7 @@ export default function Home() {
     }
     setBasket([]);
     setTendered("");
+    setResumedHeldSaleId("");
   }
 
   async function login(event: FormEvent<HTMLFormElement>) {
@@ -356,6 +424,15 @@ export default function Home() {
 
         {section === "pos" && <div className="pos-layout">
           <section className="panel">
+            <div className="pos-heading"><div><p className="eyebrow">HELD BASKETS</p><h3>Saved for later</h3></div><button className="quiet" onClick={() => void loadHeldSales()} disabled={busy}>Refresh</button></div>
+            {heldSales.length === 0 ? <p className="muted">No held baskets yet. Save an unfinished basket to resume it later.</p> : heldSales.map((held) =>
+              <div className="list-row" key={held.id}>
+                <span><b>{held.title || "Untitled held sale"}</b><small>{held.line_count} lines · {new Date(held.updated_at).toLocaleString("en-GB")} · {formatMoney(held.amount_minor, held.currency)}</small></span>
+                <span className="actions"><button className="secondary" onClick={() => resumeHeldSale(held)} disabled={busy || !!basket.length || !!checkoutSaleId}>Resume</button><button className="quiet danger" onClick={() => void deleteHeldSale(held.id)} disabled={busy}>Delete</button></span>
+              </div>
+            )}
+          </section>
+          <section className="panel">
             <div className="pos-heading"><div><p className="eyebrow">PRODUCT CATALOGUE</p><h3>Choose items</h3></div><button className="quiet" onClick={() => void loadProducts()} disabled={busy}>Refresh</button></div>
             <Input label="Search products" value={productSearch} onChange={setProductSearch} />
             <div className="product-grid">
@@ -378,7 +455,8 @@ export default function Home() {
             <div className="basket-total"><span>Total due</span><strong>{formatMoney(basketTotal, basketCurrency)}</strong></div>
             <label className="field"><span>Cash received ({basketCurrency})</span><input inputMode="decimal" type="number" min="0" step="0.01" value={tendered} onChange={(event) => setTendered(event.target.value)} placeholder="0.00" /></label>
             <div className="cash-shortcuts">{[basketTotal, 5000, 10000, 20000].filter((value, index, values) => value > 0 && values.indexOf(value) === index).map((value) => <button className="secondary" key={value} onClick={() => setTendered((value / 100).toFixed(2))}>{formatMoney(value)}</button>)}</div>
-            <div className="pos-actions"><button className="quiet danger" onClick={cancelBasket} disabled={!basket.length || busy || !!checkoutSaleId}>Clear basket</button><button className="primary" onClick={() => void collectCash()} disabled={!basket.length || busy || !tendered}>{busy ? "Processing…" : "Take cash payment"}</button></div>
+            <div className="field"><label htmlFor="held-sale-title">Held basket name (optional)</label><input id="held-sale-title" value={heldSaleTitle} onChange={(event) => setHeldSaleTitle(event.target.value)} maxLength={120} placeholder="e.g. Customer collection" disabled={!!checkoutSaleId} /></div>
+            <div className="pos-actions"><button className="secondary" onClick={() => void saveHeldSale()} disabled={!basket.length || busy || !!checkoutSaleId}>Save basket for later</button><button className="quiet danger" onClick={cancelBasket} disabled={!basket.length || busy || !!checkoutSaleId}>Clear basket</button><button className="primary" onClick={() => void collectCash()} disabled={!basket.length || busy || !tendered}>{busy ? "Processing…" : "Take cash payment"}</button></div>
             {checkoutSaleId && <p className="fine">An unpaid sale has been created. Retry payment here; do not create a duplicate sale.</p>}
           </section>
           {receipt && <section className="panel receipt-panel">
