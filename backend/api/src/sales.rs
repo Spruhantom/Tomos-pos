@@ -35,6 +35,28 @@ struct SaleRow {
     status: String,
 }
 
+#[derive(Debug, Serialize)]
+pub struct SumUpReaderConfigResponse {
+    pub enabled: bool,
+    pub reader_id: Option<String>,
+}
+
+/// Exposes only the configured reader identifier and readiness to authenticated
+/// till clients. Provider credentials remain server-side.
+pub async fn sumup_reader_config(
+    State(_state): State<AuthState>,
+    Extension(_context): Extension<AuthContext>,
+) -> Json<SumUpReaderConfigResponse> {
+    let reader_id = std::env::var("SUMUP_READER_ID").ok()
+        .filter(|value| !value.trim().is_empty());
+    let enabled = reader_id.is_some()
+        && std::env::var("SUMUP_API_KEY").is_ok()
+        && std::env::var("SUMUP_AFFILIATE_KEY").is_ok()
+        && std::env::var("SUMUP_MERCHANT_CODE").is_ok()
+        && std::env::var("SUMUP_PUBLIC_BASE_URL").is_ok();
+    Json(SumUpReaderConfigResponse { enabled, reader_id })
+}
+
 #[derive(Debug, Deserialize)]
 pub struct StartSumUpPaymentRequest {
     /// Kept explicit so the UI can identify the reader selected by the operator.
