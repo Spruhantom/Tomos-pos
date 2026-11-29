@@ -37,6 +37,10 @@ CREATE POLICY pos_product_barcodes_tenant_isolation ON pos_product_barcodes
     USING (tenant_id = NULLIF(current_setting('app.tenant_id', TRUE), '')::uuid)
     WITH CHECK (tenant_id = NULLIF(current_setting('app.tenant_id', TRUE), '')::uuid);
 
+-- Make tenant/location a directly referenceable key for inventory foreign keys.
+CREATE UNIQUE INDEX business_locations_tenant_id_unique
+    ON business_locations(tenant_id, id);
+
 -- Inventory starts with an append-only movement ledger; balances are derived from movements.
 CREATE TABLE pos_stock_movements (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
