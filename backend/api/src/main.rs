@@ -5,6 +5,7 @@ mod cash;
 mod catalogue;
 mod companion;
 mod held_sales;
+mod inventory;
 mod sales;
 mod stock;
 pub(crate) mod sumup;
@@ -382,6 +383,42 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                     auth::PermissionState {
                         auth: auth_state.clone(),
                         permission_key: "inventory.manage",
+                    },
+                    auth::require_permission,
+                ))
+                .route_layer(from_fn_with_state(auth_state.clone(), auth::require_tenant)),
+        )
+        .route(
+            "/api/v1/stock/receipts",
+            post(inventory::receive_stock)
+                .route_layer(from_fn_with_state(
+                    auth::PermissionState {
+                        auth: auth_state.clone(),
+                        permission_key: "inventory.manage",
+                    },
+                    auth::require_permission,
+                ))
+                .route_layer(from_fn_with_state(auth_state.clone(), auth::require_tenant)),
+        )
+        .route(
+            "/api/v1/stock/transfers",
+            post(inventory::transfer_stock)
+                .route_layer(from_fn_with_state(
+                    auth::PermissionState {
+                        auth: auth_state.clone(),
+                        permission_key: "inventory.manage",
+                    },
+                    auth::require_permission,
+                ))
+                .route_layer(from_fn_with_state(auth_state.clone(), auth::require_tenant)),
+        )
+        .route(
+            "/api/v1/stock/balances",
+            get(inventory::get_balances)
+                .route_layer(from_fn_with_state(
+                    auth::PermissionState {
+                        auth: auth_state.clone(),
+                        permission_key: "inventory.read",
                     },
                     auth::require_permission,
                 ))

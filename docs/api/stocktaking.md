@@ -41,3 +41,45 @@ Accepts non-negative quantities with up to three decimal places. A count must re
 `POST /api/v1/stock/counts/{count_id}/complete`
 
 Requires every product line to have a physical count. In one transaction, the API writes a `count_adjustment` movement for each non-zero variance, marks the count complete and records an audit event. Stock movements are append-only; corrections must be represented by further movements.
+
+
+## Receive stock
+
+`POST /api/v1/stock/receipts`
+
+Requires `inventory.manage`.
+
+```json
+{
+  "location_id": "00000000-0000-0000-0000-000000000000",
+  "product_id": "00000000-0000-0000-0000-000000000000",
+  "quantity": "24",
+  "note": "Supplier delivery"
+}
+```
+
+Records a positive `received` movement for an active product and active location. The movement and audit event commit together. Quantity must be positive and use no more than three decimal places.
+
+## Transfer stock between locations
+
+`POST /api/v1/stock/transfers`
+
+Requires `inventory.manage`.
+
+```json
+{
+  "source_location_id": "00000000-0000-0000-0000-000000000000",
+  "destination_location_id": "00000000-0000-0000-0000-000000000000",
+  "product_id": "00000000-0000-0000-0000-000000000000",
+  "quantity": "5",
+  "note": "Move stock to the high street shop"
+}
+```
+
+Creates a linked negative `transfer_out` and positive `transfer_in` movement in one transaction. The source must have enough stock; insufficient stock returns `409 Conflict`. The same source and destination are rejected. Product-row locking serialises concurrent movements for a product so two transfers cannot both spend the same available balance.
+
+## Read stock balances
+
+`GET /api/v1/stock/balances?location_id={location_id}`
+
+Requires `inventory.read`. Returns each active product and its current quantity at the selected active location. Balances are derived from the append-only movement ledger, not maintained as a separate mutable counter.
