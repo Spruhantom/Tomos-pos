@@ -71,7 +71,7 @@
 - [x] Product barcode management screen and printable A4 label sheets with product, barcode text and symbology.
 - [x] Initial stocktaking workflow with location snapshots, counted quantities, variance posting to an immutable stock movement ledger and audit events.
 - [ ] Scannable barcode graphics on label templates, label-printer sizing and physical printer acceptance tests.
-- [ ] Stock receiving, transfers, sales depletion, adjustments and live stock balance reporting.
+- [x] Initial stock receiving and inter-location transfers, with append-only paired ledger entries and derived location balances.\n- [ ] Sales depletion, supplier-linked purchase orders, advanced adjustments and live stock balance reporting UI.
 - [x] Camera barcode scanning using the browser native BarcodeDetector API where supported, with rear-camera preference, format capability checks, permission/error handling and automatic stream cleanup.
 
 - Products, services, categories, variants and barcodes.
