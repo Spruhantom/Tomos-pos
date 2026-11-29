@@ -47,13 +47,18 @@ pub async fn sumup_reader_config(
     State(_state): State<AuthState>,
     Extension(_context): Extension<AuthContext>,
 ) -> Json<SumUpReaderConfigResponse> {
-    let reader_id = std::env::var("SUMUP_READER_ID").ok()
+    let reader_id = std::env::var("SUMUP_READER_ID")
+        .ok()
         .filter(|value| !value.trim().is_empty());
     let enabled = sumup_client().is_ok()
-        && std::env::var("SUMUP_PUBLIC_BASE_URL").ok()
+        && std::env::var("SUMUP_PUBLIC_BASE_URL")
+            .ok()
             .and_then(|value| url::Url::parse(&value).ok())
             .is_some_and(|url| url.scheme() == "https" && url.host_str().is_some());
-    Json(SumUpReaderConfigResponse { enabled, reader_id: if enabled { reader_id } else { None } })
+    Json(SumUpReaderConfigResponse {
+        enabled,
+        reader_id: if enabled { reader_id } else { None },
+    })
 }
 
 #[derive(Debug, Deserialize)]
@@ -90,17 +95,25 @@ pub async fn get_sumup_payment_status(
     Path(sale_id): Path<uuid::Uuid>,
 ) -> Result<Json<SumUpPaymentStatusResponse>, StatusCode> {
     let mut tx = auth::begin_tenant_transaction(&state, &context)
-        .await.map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+        .await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
     let row = sqlx::query_as::<_, SumUpStatusRow>(
         "SELECT s.status AS sale_status, p.id AS attempt_id, p.status AS payment_status, \
          s.amount_minor, s.currency FROM pos_sales s \
          JOIN sumup_payment_attempts p ON p.sale_id = s.id \
          WHERE s.id = $1 ORDER BY p.created_at DESC LIMIT 1",
-    ).bind(sale_id).fetch_optional(&mut *tx).await.map_err(|error| {
+    )
+    .bind(sale_id)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(|error| {
         tracing::error!(%error, sale_id = %sale_id, "SumUp payment status lookup failed");
         StatusCode::INTERNAL_SERVER_ERROR
-    })?.ok_or(StatusCode::NOT_FOUND)?;
-    tx.commit().await.map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    })?
+    .ok_or(StatusCode::NOT_FOUND)?;
+    tx.commit()
+        .await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
     Ok(Json(SumUpPaymentStatusResponse {
         sale_id: sale_id.to_string(),
         sale_status: row.sale_status,
