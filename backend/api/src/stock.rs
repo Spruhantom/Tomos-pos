@@ -115,14 +115,17 @@ async fn load_count(
         id: count.id.to_string(),
         location_id: count.location_id.to_string(),
         status: count.status,
-        lines: lines.into_iter().map(|line| StockCountLineResponse {
-            product_id: line.product_id.to_string(),
-            product_name: line.product_name,
-            sku: line.sku,
-            barcode: line.barcode,
-            expected_quantity: line.expected_quantity,
-            counted_quantity: line.counted_quantity,
-        }).collect(),
+        lines: lines
+            .into_iter()
+            .map(|line| StockCountLineResponse {
+                product_id: line.product_id.to_string(),
+                product_name: line.product_name,
+                sku: line.sku,
+                barcode: line.barcode,
+                expected_quantity: line.expected_quantity,
+                counted_quantity: line.counted_quantity,
+            })
+            .collect(),
     })
 }
 
@@ -131,11 +134,14 @@ pub async fn create_count(
     Extension(context): Extension<AuthContext>,
     Json(request): Json<CreateCountRequest>,
 ) -> Result<(StatusCode, Json<StockCountResponse>), StatusCode> {
-    let location_id = uuid::Uuid::parse_str(&request.location_id).map_err(|_| StatusCode::BAD_REQUEST)?;
-    let mut tx = auth::begin_tenant_transaction(&state, &context).await.map_err(|error| {
-        tracing::error!(%error, "stock count transaction failed");
-        StatusCode::INTERNAL_SERVER_ERROR
-    })?;
+    let location_id =
+        uuid::Uuid::parse_str(&request.location_id).map_err(|_| StatusCode::BAD_REQUEST)?;
+    let mut tx = auth::begin_tenant_transaction(&state, &context)
+        .await
+        .map_err(|error| {
+            tracing::error!(%error, "stock count transaction failed");
+            StatusCode::INTERNAL_SERVER_ERROR
+        })?;
 
     let count_id = sqlx::query_scalar::<_, uuid::Uuid>(
         "INSERT INTO pos_stock_counts (tenant_id, location_id, started_by) \
@@ -177,7 +183,9 @@ pub async fn create_count(
         AuditEntityType::StockCount,
         Some(count_id),
         serde_json::json!({ "location_id": location_id }),
-    ).await.map_err(|error| {
+    )
+    .await
+    .map_err(|error| {
         tracing::error!(%error, "stock count start audit event failed");
         StatusCode::INTERNAL_SERVER_ERROR
     })?;
@@ -195,10 +203,12 @@ pub async fn get_count(
     Extension(context): Extension<AuthContext>,
     Path(count_id): Path<uuid::Uuid>,
 ) -> Result<Json<StockCountResponse>, StatusCode> {
-    let mut tx = auth::begin_tenant_transaction(&state, &context).await.map_err(|error| {
-        tracing::error!(%error, "stock count read transaction failed");
-        StatusCode::INTERNAL_SERVER_ERROR
-    })?;
+    let mut tx = auth::begin_tenant_transaction(&state, &context)
+        .await
+        .map_err(|error| {
+            tracing::error!(%error, "stock count read transaction failed");
+            StatusCode::INTERNAL_SERVER_ERROR
+        })?;
     let response = load_count(&mut tx, context.tenant_id, count_id).await?;
     tx.commit().await.map_err(|error| {
         tracing::error!(%error, "stock count read commit failed");
@@ -219,17 +229,20 @@ pub async fn update_count_lines(
     let mut seen = std::collections::HashSet::new();
     let mut parsed = Vec::with_capacity(request.lines.len());
     for line in request.lines {
-        let product_id = uuid::Uuid::parse_str(&line.product_id).map_err(|_| StatusCode::BAD_REQUEST)?;
+        let product_id =
+            uuid::Uuid::parse_str(&line.product_id).map_err(|_| StatusCode::BAD_REQUEST)?;
         if !valid_quantity(&line.counted_quantity) || !seen.insert(product_id) {
             return Err(StatusCode::BAD_REQUEST);
         }
         parsed.push((product_id, line.counted_quantity));
     }
 
-    let mut tx = auth::begin_tenant_transaction(&state, &context).await.map_err(|error| {
-        tracing::error!(%error, "stock count update transaction failed");
-        StatusCode::INTERNAL_SERVER_ERROR
-    })?;
+    let mut tx = auth::begin_tenant_transaction(&state, &context)
+        .await
+        .map_err(|error| {
+            tracing::error!(%error, "stock count update transaction failed");
+            StatusCode::INTERNAL_SERVER_ERROR
+        })?;
     let status = sqlx::query_scalar::<_, String>(
         "SELECT status FROM pos_stock_counts WHERE tenant_id = $1 AND id = $2 FOR UPDATE",
     )
@@ -279,10 +292,12 @@ pub async fn complete_count(
     Extension(context): Extension<AuthContext>,
     Path(count_id): Path<uuid::Uuid>,
 ) -> Result<Json<StockCountResponse>, StatusCode> {
-    let mut tx = auth::begin_tenant_transaction(&state, &context).await.map_err(|error| {
-        tracing::error!(%error, "stock count completion transaction failed");
-        StatusCode::INTERNAL_SERVER_ERROR
-    })?;
+    let mut tx = auth::begin_tenant_transaction(&state, &context)
+        .await
+        .map_err(|error| {
+            tracing::error!(%error, "stock count completion transaction failed");
+            StatusCode::INTERNAL_SERVER_ERROR
+        })?;
     let count = sqlx::query_as::<_, CountRow>(
         "SELECT id, location_id, status FROM pos_stock_counts \
          WHERE tenant_id = $1 AND id = $2 FOR UPDATE",
@@ -356,7 +371,9 @@ pub async fn complete_count(
         AuditEntityType::StockCount,
         Some(count_id),
         serde_json::json!({ "location_id": count.location_id }),
-    ).await.map_err(|error| {
+    )
+    .await
+    .map_err(|error| {
         tracing::error!(%error, "stock count completion audit event failed");
         StatusCode::INTERNAL_SERVER_ERROR
     })?;
