@@ -103,6 +103,12 @@ pub async fn redeem_pairing_code(
         .begin()
         .await
         .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+    sqlx::query("SELECT set_config('app.pairing_code_hash', $1, true)")
+        .bind(code_hash(&code))
+        .execute(&mut *tx)
+        .await
+        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+
     let record = sqlx::query_as::<_, PairingCodeRow>(
         "SELECT id, tenant_id, created_by FROM companion_pairing_codes  
          WHERE code_hash = $1 AND consumed_at IS NULL AND expires_at > now()",
