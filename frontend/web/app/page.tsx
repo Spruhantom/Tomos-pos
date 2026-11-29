@@ -72,6 +72,7 @@ export default function Home() {
   const cameraDetectorRef = useRef<CameraBarcodeDetector | null>(null);
   const cameraActiveRef = useRef(false);
   const cameraFrameRef = useRef<number | null>(null);
+  const lastCameraDetectionRef = useRef(0);
   const [tendered, setTendered] = useState("");
   const [checkoutSaleId, setCheckoutSaleId] = useState("");
   const [pendingSaleLines, setPendingSaleLines] = useState<BasketLine[]>([]);
@@ -292,12 +293,14 @@ export default function Home() {
       await video.play();
       cameraDetectorRef.current = detector;
       cameraActiveRef.current = true;
+      lastCameraDetectionRef.current = 0;
       setCameraOpen(true);
 
       const scanFrame = async () => {
         if (!cameraActiveRef.current || !videoRef.current || !cameraDetectorRef.current) return;
         try {
-          if (videoRef.current.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) {
+          if (videoRef.current.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA && performance.now() - lastCameraDetectionRef.current >= 250) {
+            lastCameraDetectionRef.current = performance.now();
             const detected = await cameraDetectorRef.current.detect(videoRef.current);
             const value = detected.find((item) => item.rawValue.trim())?.rawValue;
             if (value) {
