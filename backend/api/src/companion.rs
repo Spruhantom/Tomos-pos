@@ -22,11 +22,6 @@ fn code_hash(code: &str) -> String {
     hex::encode(Sha256::digest(code.as_bytes()))
 }
 
-#[derive(Debug, Deserialize)]
-pub struct CreatePairingCodeRequest {
-    pub label: Option<String>,
-}
-
 #[derive(Debug, Serialize)]
 pub struct CreatePairingCodeResponse {
     pub pairing_code: String,
@@ -36,13 +31,7 @@ pub struct CreatePairingCodeResponse {
 pub async fn create_pairing_code(
     State(state): State<AuthState>,
     Extension(context): Extension<AuthContext>,
-    Json(request): Json<CreatePairingCodeRequest>,
 ) -> Result<Json<CreatePairingCodeResponse>, StatusCode> {
-    let label = request.label.as_deref().unwrap_or("Android companion").trim();
-    if label.is_empty() || label.chars().count() > 80 {
-        return Err(StatusCode::BAD_REQUEST);
-    }
-
     let code = new_pairing_code();
     let hash = code_hash(&code);
     let mut tx = auth::begin_tenant_transaction(&state, &context)
@@ -50,7 +39,7 @@ pub async fn create_pairing_code(
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
 
     sqlx::query(
-        "INSERT INTO companion_pairing_codes (tenant_id, created_by, code_hash, expires_at) \\
+        "INSERT INTO companion_pairing_codes (tenant_id, created_by, code_hash, expires_at)  
          VALUES ($1, $2, $3, now() + ($4 * interval '1 second'))",
     )
     .bind(context.tenant_id)
@@ -105,7 +94,7 @@ pub async fn redeem_pairing_code(
 
     let mut tx = state.db.begin().await.map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
     let record = sqlx::query_as::<_, PairingCodeRow>(
-        "SELECT id, tenant_id, created_by FROM companion_pairing_codes \\
+        "SELECT id, tenant_id, created_by FROM companion_pairing_codes  
          WHERE code_hash = $1 AND consumed_at IS NULL AND expires_at > now()",
     )
     .bind(code_hash(&code))
@@ -124,7 +113,7 @@ pub async fn redeem_pairing_code(
         .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
 
     let consumed = sqlx::query(
-        "UPDATE companion_pairing_codes SET consumed_at = now() \\
+        "UPDATE companion_pairing_codes SET consumed_at = now()  
          WHERE id = $1 AND tenant_id = $2 AND consumed_at IS NULL AND expires_at > now()",
     )
     .bind(record.id)
@@ -137,7 +126,7 @@ pub async fn redeem_pairing_code(
     }
 
     let device_id: uuid::Uuid = sqlx::query_scalar(
-        "INSERT INTO companion_devices (tenant_id, paired_by, label) \\
+        "INSERT INTO companion_devices (tenant_id, paired_by, label)  
          VALUES ($1, $2, $3) RETURNING id",
     )
     .bind(record.tenant_id)
@@ -147,6 +136,21 @@ pub async fn redeem_pairing_code(
     .await
     .map_err(|error| {
         tracing::error!(%error, "companion device registration failed");
+        StatusCode::SERVICE_UNAVAILABLE
+    })?;
+
+    sqlx::query(
+        "INSERT INTO audit_events (tenant_id, actor_user_id, event_type, entity_type, entity_id, event_data) \\
+         VALUES ($1, $2, 'companion.paired', 'companion_device', $3, jsonb_build_object('label', $4))",
+    )
+    .bind(record.tenant_id)
+    .bind(record.created_by)
+    .bind(device_id)
+    .bind(label)
+    .execute(&mut *tx)
+    .await
+    .map_err(|error| {
+        tracing::error!(%error, "companion pairing audit event failed");
         StatusCode::SERVICE_UNAVAILABLE
     })?;
 
@@ -174,7 +178,7 @@ pub async fn list_devices(
         .await
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
     let devices = sqlx::query_as::<_, CompanionDeviceResponse>(
-        "SELECT id, label, created_at, last_seen_at, revoked_at FROM companion_devices \\
+        "SELECT id, label, created_at, last_seen_at, revoked_at FROM companion_devices  
          WHERE tenant_id = $1 ORDER BY created_at DESC LIMIT 100",
     )
     .bind(context.tenant_id)
@@ -197,7 +201,7 @@ pub async fn revoke_device(
         .await
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
     let result = sqlx::query(
-        "UPDATE companion_devices SET revoked_at = now() \\
+        "UPDATE companion_devices SET revoked_at = now()  
          WHERE tenant_id = $1 AND id = $2 AND revoked_at IS NULL",
     )
     .bind(context.tenant_id)
