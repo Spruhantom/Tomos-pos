@@ -114,7 +114,7 @@ The web form supports multiple product lines per purchase order and prevents sel
 Returns the 300 most recent supplier invoices, including supplier, dates, currency, status and totals.
 
 ### `POST /api/v1/supplier-invoices`
-Records an invoice with product, quantity, unit cost and VAT rate on each line. Amounts use integer minor currency units and quantities support three decimal places. Tax is calculated per line with integer half-up rounding.
+Records an invoice with product, quantity, unit cost and VAT rate on each line. Amounts use integer minor currency units and quantities support three decimal places. Tax is calculated per line with integer half-up rounding. Optionally provide `supplier_stated_gross_minor` to compare the supplier's printed gross total with the total calculated from the entered lines.
 
 Provide `purchase_order_id` to associate the invoice with an order. Set `match_purchase_order` to true on a line to match it to that product on the order. Matching is allowed only for an order belonging to the same supplier and currency which has received goods. The API prevents invoicing more units than have actually been received, after subtracting quantities already invoiced against the order.
 
@@ -130,6 +130,6 @@ Invoice recording never creates stock movements, marks an invoice paid or initia
 
 Open **Supplier invoices** in the POS workspace. Select an active supplier, enter the invoice number and dates, add product lines with quantities, unit costs and VAT rates, and optionally select a received purchase order. Tick the match option on each relevant line to reconcile it against received quantities. The workspace previews net, VAT and gross totals before submission.
 
-The invoice register shows recorded totals and matching status. Open **View matching details** to review each matched line's unit-cost variance against the purchase order. A positive variance means the supplier's unit price is higher than the agreed purchase-order price. The server enforces remaining uninvoiced received quantities; the UI's displayed received quantity is informational only.
+The invoice register shows recorded totals, matching status and (when entered) the difference between the supplier-stated gross total and the calculated line total. Open **View matching details** to review each matched line's unit-cost variance against the purchase order. A positive variance means the supplier's unit price is higher than the agreed purchase-order price. The server enforces remaining uninvoiced received quantities; the UI's displayed received quantity is informational only.
 
 Invoice recording is not payment approval or payment settlement. The current workflow does not record payment status or attach scanned invoice files.
