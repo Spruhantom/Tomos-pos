@@ -215,7 +215,13 @@ mod tests {
         );
         assert_eq!(AuditEntityType::Supplier.as_str(), "supplier");
         assert_eq!(AuditEntityType::PurchaseOrder.as_str(), "purchase_order");
-        assert_eq!(AuditEventType::SupplierInvoiceRecorded.as_str(), "purchasing.supplier_invoice_recorded");
-        assert_eq!(AuditEntityType::SupplierInvoice.as_str(), "supplier_invoice");
+        assert_eq!(
+            AuditEventType::SupplierInvoiceRecorded.as_str(),
+            "purchasing.supplier_invoice_recorded"
+        );
+        assert_eq!(
+            AuditEntityType::SupplierInvoice.as_str(),
+            "supplier_invoice"
+        );
     }
 }
