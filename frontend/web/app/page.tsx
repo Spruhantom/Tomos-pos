@@ -20,7 +20,7 @@ type StockBalance = { product_id: string; product_name: string; sku: string | nu
 type Supplier = { id: string; name: string; contact_name: string | null; email: string | null; phone: string | null; website: string | null; address: Record<string, unknown>; notes: string | null; is_active: boolean };
 type PurchaseOrderLine = { id: string; product_id: string; product_name: string; ordered_quantity: string; received_quantity: string; unit_cost_minor: number };
 type PurchaseOrder = { id: string; po_number: string; supplier_id: string; supplier_name: string; location_id: string; status: string; currency_code: string; expected_delivery_date: string | null; notes: string | null; lines: PurchaseOrderLine[] };
-type SupplierInvoice = { id: string; supplier_id: string; supplier_name: string; purchase_order_id: string | null; invoice_number: string; invoice_date: string; due_date: string | null; currency_code: string; status: string; net_total_minor: number; tax_total_minor: number; gross_total_minor: number; notes: string | null };
+type SupplierInvoice = { id: string; supplier_id: string; supplier_name: string; purchase_order_id: string | null; invoice_number: string; invoice_date: string; due_date: string | null; currency_code: string; status: string; net_total_minor: number; tax_total_minor: number; gross_total_minor: number; supplier_stated_gross_minor: number | null; notes: string | null };
 type SupplierInvoiceLine = { id: string; product_id: string; product_name: string; quantity_milli: number; unit_cost_minor: number; tax_rate_bps: number; net_amount_minor: number; tax_amount_minor: number; gross_amount_minor: number; unit_cost_variance_minor: number | null; matched: boolean };
 type SupplierInvoiceDetail = SupplierInvoice & { lines: SupplierInvoiceLine[] };
 
@@ -81,7 +81,7 @@ export default function Home() {
   const [receivingQuantities, setReceivingQuantities] = useState<Record<string, string>>({});
   const [supplierInvoices, setSupplierInvoices] = useState<SupplierInvoice[]>([]);
   const [selectedInvoice, setSelectedInvoice] = useState<SupplierInvoiceDetail | null>(null);
-  const [invoiceForm, setInvoiceForm] = useState({ supplier_id: "", purchase_order_id: "", invoice_number: "", invoice_date: "", due_date: "", notes: "" });
+  const [invoiceForm, setInvoiceForm] = useState({ supplier_id: "", purchase_order_id: "", invoice_number: "", invoice_date: "", due_date: "", notes: "", supplier_gross_total: "" });
   const [invoiceLines, setInvoiceLines] = useState<Array<{ product_id: string; quantity: string; unit_cost: string; tax_rate: string; match_purchase_order: boolean }>>([{ product_id: "", quantity: "1", unit_cost: "0.00", tax_rate: "20", match_purchase_order: false }]);
 
   const [receiptProductId, setReceiptProductId] = useState("");
@@ -846,6 +846,7 @@ export default function Home() {
           invoice_date: invoiceForm.invoice_date,
           due_date: invoiceForm.due_date || undefined,
           currency_code: selectedBusiness?.currency_code ?? "GBP",
+          supplier_stated_gross_minor: invoiceForm.supplier_gross_total.trim() ? Math.round(Number(invoiceForm.supplier_gross_total) * 100) : undefined,
           notes: invoiceForm.notes.trim() || undefined,
           lines: invoiceLines.map((line) => ({
             product_id: line.product_id,
@@ -856,7 +857,7 @@ export default function Home() {
           })),
         },
       });
-      setInvoiceForm((old) => ({ ...old, invoice_number: "", invoice_date: "", due_date: "", notes: "" }));
+      setInvoiceForm((old) => ({ ...old, invoice_number: "", invoice_date: "", due_date: "", notes: "", supplier_gross_total: "" }));
       setInvoiceLines([{ product_id: "", quantity: "1", unit_cost: "0.00", tax_rate: "20", match_purchase_order: false }]);
       await loadSupplierInvoices();
       setNotice("Supplier invoice recorded. Review any unit-cost variances before approving it for payment.");
@@ -1247,6 +1248,7 @@ export default function Home() {
               <Input label="Supplier invoice number" value={invoiceForm.invoice_number} onChange={(value) => setInvoiceForm((old) => ({ ...old, invoice_number: value }))} required />
               <Input label="Invoice date" type="date" value={invoiceForm.invoice_date} onChange={(value) => setInvoiceForm((old) => ({ ...old, invoice_date: value }))} required />
               <Input label="Due date" type="date" value={invoiceForm.due_date} onChange={(value) => setInvoiceForm((old) => ({ ...old, due_date: value }))} />
+              <Input label={"Gross total printed on supplier invoice (" + (selectedBusiness?.currency_code ?? "GBP") + ")"} type="number" min={0} step="0.01" value={invoiceForm.supplier_gross_total} onChange={(value) => setInvoiceForm((old) => ({ ...old, supplier_gross_total: value }))} />
               <div className="divider"><div className="pos-heading"><b>Invoice lines</b><button className="quiet" type="button" onClick={() => setInvoiceLines((old) => [...old, { product_id: "", quantity: "1", unit_cost: "0.00", tax_rate: "20", match_purchase_order: false }])} disabled={busy || invoiceLines.length >= 300}>Add line</button></div>
                 {invoiceLines.map((line, index) => {
                   const po = purchaseOrders.find((order) => order.id === invoiceForm.purchase_order_id);
@@ -1295,6 +1297,7 @@ export default function Home() {
               {supplierInvoices.map((invoice) => <article className="role" key={invoice.id}>
                 <div className="pos-heading"><div><b>{invoice.invoice_number}</b><small>{invoice.supplier_name} · {new Date(invoice.invoice_date + "T00:00:00").toLocaleDateString("en-GB")}{invoice.due_date ? " · Due " + new Date(invoice.due_date + "T00:00:00").toLocaleDateString("en-GB") : ""}</small></div><span className="tag">{invoice.status.replaceAll("_", " ")}</span></div>
                 <div className="pos-heading"><b>{formatMoney(invoice.gross_total_minor, invoice.currency_code)}</b><small>Net {formatMoney(invoice.net_total_minor, invoice.currency_code)} · VAT {formatMoney(invoice.tax_total_minor, invoice.currency_code)}</small></div>
+                {invoice.supplier_stated_gross_minor !== null && <small>Supplier stated: {formatMoney(invoice.supplier_stated_gross_minor, invoice.currency_code)} · Difference: {formatMoney(invoice.gross_total_minor - invoice.supplier_stated_gross_minor, invoice.currency_code)}{invoice.gross_total_minor === invoice.supplier_stated_gross_minor ? " · Totals agree" : " · Review discrepancy"}</small>}
                 {invoice.purchase_order_id && <small>Purchase order: {purchaseOrders.find((order) => order.id === invoice.purchase_order_id)?.po_number ?? "Linked purchase order"}</small>}
                 <div className="pos-actions"><button className="quiet" type="button" onClick={() => void viewSupplierInvoice(invoice.id)} disabled={busy}>View matching details</button></div>
               </article>)}
