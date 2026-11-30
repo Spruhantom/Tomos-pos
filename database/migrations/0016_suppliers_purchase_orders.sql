@@ -13,9 +13,9 @@ CREATE TABLE pos_suppliers (
     created_by UUID NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-    UNIQUE (tenant_id, id),
-    UNIQUE (tenant_id, lower(name))
+    UNIQUE (tenant_id, id)
 );
+CREATE UNIQUE INDEX pos_suppliers_tenant_name_unique ON pos_suppliers(tenant_id, lower(name));
 CREATE INDEX pos_suppliers_active_name_idx ON pos_suppliers(tenant_id, is_active, lower(name));
 ALTER TABLE pos_suppliers ENABLE ROW LEVEL SECURITY;
 ALTER TABLE pos_suppliers FORCE ROW LEVEL SECURITY;
