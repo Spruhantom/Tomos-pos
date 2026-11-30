@@ -11,7 +11,7 @@ type Member = { membership_id: string; email: string; display_name: string; stat
 type Invitation = { id: string; email: string; expires_at: string; status: string };
 type Role = { id: string; key: string; display_name: string; is_system: boolean; permissions: string[] };
 type Permission = { key: string; description: string };
-type Section = "overview" | "pos" | "catalogue" | "inventory" | "purchasing" | "business" | "staff" | "roles";
+type Section = "overview" | "pos" | "catalogue" | "inventory" | "purchasing" | "invoices" | "business" | "staff" | "roles";
 type ProductBarcode = { value: string; symbology: string; is_primary: boolean };
 type Product = { id: string; barcode?: string | null; barcodes?: ProductBarcode[]; sku: string | null; name: string; description?: string | null; unit_price_minor: number; currency: string; tax_rate_bps: number; is_active: boolean };
 type StockCountLine = { product_id: string; product_name: string; sku: string | null; barcode: string | null; expected_quantity: string; counted_quantity: string | null };
@@ -20,6 +20,7 @@ type StockBalance = { product_id: string; product_name: string; sku: string | nu
 type Supplier = { id: string; name: string; contact_name: string | null; email: string | null; phone: string | null; website: string | null; address: Record<string, unknown>; notes: string | null; is_active: boolean };
 type PurchaseOrderLine = { id: string; product_id: string; product_name: string; ordered_quantity: string; received_quantity: string; unit_cost_minor: number };
 type PurchaseOrder = { id: string; po_number: string; supplier_id: string; supplier_name: string; location_id: string; status: string; currency_code: string; expected_delivery_date: string | null; notes: string | null; lines: PurchaseOrderLine[] };
+type SupplierInvoice = { id: string; supplier_id: string; supplier_name: string; purchase_order_id: string | null; invoice_number: string; invoice_date: string; due_date: string | null; currency_code: string; status: string; net_total_minor: number; tax_total_minor: number; gross_total_minor: number; notes: string | null };
 
 type BasketLine = { product: Product; quantity: number };
 type CashReceipt = { sale_id: string; payment_id: string; amount_minor: number; tendered_minor: number; change_minor: number; currency: string; status: string };
@@ -76,6 +77,9 @@ export default function Home() {
   const [purchaseForm, setPurchaseForm] = useState({ supplier_id: "", location_id: "", expected_delivery_date: "", notes: "" });
   const [purchaseLines, setPurchaseLines] = useState<Array<{ product_id: string; quantity: string; unit_cost: string }>>([{ product_id: "", quantity: "1", unit_cost: "0.00" }]);
   const [receivingQuantities, setReceivingQuantities] = useState<Record<string, string>>({});
+  const [supplierInvoices, setSupplierInvoices] = useState<SupplierInvoice[]>([]);
+  const [invoiceForm, setInvoiceForm] = useState({ supplier_id: "", purchase_order_id: "", invoice_number: "", invoice_date: "", due_date: "", notes: "" });
+  const [invoiceLines, setInvoiceLines] = useState<Array<{ product_id: string; quantity: string; unit_cost: string; tax_rate: string; match_purchase_order: boolean }>>([{ product_id: "", quantity: "1", unit_cost: "0.00", tax_rate: "20", match_purchase_order: false }]);
 
   const [receiptProductId, setReceiptProductId] = useState("");
   const [receiptQuantity, setReceiptQuantity] = useState("1");
@@ -232,6 +236,13 @@ export default function Home() {
     } catch (reason) { setError(errorText(reason)); }
   }, [tenantId, locations]);
 
+  const loadSupplierInvoices = useCallback(async () => {
+    if (!tenantId) return;
+    try {
+      setSupplierInvoices(await api<SupplierInvoice[]>("supplier-invoices", { tenantId }));
+    } catch (reason) { setError(errorText(reason)); }
+  }, [tenantId]);
+
   const loadStockBalances = useCallback(async () => {
     if (!tenantId || !stockLocationId) { setStockBalances([]); return; }
     try {
@@ -293,7 +304,7 @@ export default function Home() {
 
   useEffect(() => { if (section === "pos" || section === "catalogue" || section === "inventory") void loadProducts(); if (section === "pos") { void loadHeldSales(); void loadSumUpConfig(); void loadActiveCheckout(); } }, [section, loadProducts, loadHeldSales, loadSumUpConfig, loadActiveCheckout]);
   useEffect(() => { if (section === "inventory" && stockLocationId) void loadStockBalances(); }, [section, stockLocationId, loadStockBalances]);
-  useEffect(() => { if (section === "purchasing") { void loadProducts(); void loadPurchasing(); } }, [section, loadProducts, loadPurchasing]);
+  useEffect(() => { if (section === "purchasing") { void loadProducts(); void loadPurchasing(); } if (section === "invoices") { void loadProducts(); void loadPurchasing(); void loadSupplierInvoices(); } }, [section, loadProducts, loadPurchasing, loadSupplierInvoices]);
 
   const basketTotal = basket.reduce((sum, line) => sum + line.product.unit_price_minor * line.quantity, 0);
   const basketCurrency = basket[0]?.product.currency ?? selectedBusiness?.currency_code ?? "GBP";
@@ -794,6 +805,54 @@ export default function Home() {
     finally { setBusy(false); }
   }
 
+
+  async function createSupplierInvoice(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (busy || !invoiceForm.supplier_id || !invoiceForm.invoice_number.trim() || !invoiceForm.invoice_date) return;
+    const productIds = invoiceLines.map((line) => line.product_id);
+    if (productIds.some((id) => !id) || new Set(productIds).size !== productIds.length) {
+      setError("Choose a different product for each invoice line.");
+      return;
+    }
+    if (invoiceLines.some((line) => !Number.isFinite(Number(line.quantity)) || Number(line.quantity) <= 0
+      || !Number.isFinite(Number(line.unit_cost)) || Number(line.unit_cost) < 0
+      || !Number.isFinite(Number(line.tax_rate)) || Number(line.tax_rate) < 0 || Number(line.tax_rate) > 100)) {
+      setError("Check each invoice line quantity, unit cost and VAT rate.");
+      return;
+    }
+    if (invoiceLines.some((line) => line.match_purchase_order) && !invoiceForm.purchase_order_id) {
+      setError("Choose a purchase order before matching invoice lines.");
+      return;
+    }
+    setBusy(true); setError(""); setNotice("");
+    try {
+      await api<SupplierInvoice>("supplier-invoices", {
+        method: "POST", tenantId,
+        body: {
+          supplier_id: invoiceForm.supplier_id,
+          purchase_order_id: invoiceForm.purchase_order_id || undefined,
+          invoice_number: invoiceForm.invoice_number.trim(),
+          invoice_date: invoiceForm.invoice_date,
+          due_date: invoiceForm.due_date || undefined,
+          currency_code: selectedBusiness?.currency_code ?? "GBP",
+          notes: invoiceForm.notes.trim() || undefined,
+          lines: invoiceLines.map((line) => ({
+            product_id: line.product_id,
+            quantity: line.quantity,
+            unit_cost_minor: Math.round(Number(line.unit_cost) * 100),
+            tax_rate_bps: Math.round(Number(line.tax_rate) * 100),
+            match_purchase_order: line.match_purchase_order,
+          })),
+        },
+      });
+      setInvoiceForm((old) => ({ ...old, invoice_number: "", invoice_date: "", due_date: "", notes: "" }));
+      setInvoiceLines([{ product_id: "", quantity: "1", unit_cost: "0.00", tax_rate: "20", match_purchase_order: false }]);
+      await loadSupplierInvoices();
+      setNotice("Supplier invoice recorded. Review any unit-cost variances before approving it for payment.");
+    } catch (reason) { setError(errorText(reason)); }
+    finally { setBusy(false); }
+  }
+
   async function receiveStock() {
     if (!stockLocationId || !receiptProductId || !receiptQuantity.trim() || busy) return;
     setBusy(true); setError(""); setNotice("");
@@ -946,7 +1005,7 @@ export default function Home() {
   </section></main>;
 
   const nav: { id: Section; label: string }[] = [
-    { id: "overview", label: "Overview" }, { id: "pos", label: "Till / checkout" }, { id: "catalogue", label: "Product catalogue" }, { id: "inventory", label: "Stocktaking" }, { id: "purchasing", label: "Suppliers & purchasing" }, { id: "business", label: "Business & locations" },
+    { id: "overview", label: "Overview" }, { id: "pos", label: "Till / checkout" }, { id: "catalogue", label: "Product catalogue" }, { id: "inventory", label: "Stocktaking" }, { id: "purchasing", label: "Suppliers & purchasing" }, { id: "invoices", label: "Supplier invoices" }, { id: "business", label: "Business & locations" },
     { id: "staff", label: "Staff" }, { id: "roles", label: "Roles & permissions" },
   ];
 
@@ -1162,7 +1221,55 @@ export default function Home() {
           </section>
         </div>}
 
-        {section === "inventory" && <div className="columns">
+
+        {section === "invoices" && <div className="columns">
+          <section className="panel">
+            <div className="pos-heading"><div><p className="eyebrow">SUPPLIER ACCOUNTS</p><h3>Record supplier invoice</h3></div><button className="quiet" type="button" onClick={() => void loadSupplierInvoices()} disabled={busy}>Refresh</button></div>
+            <p className="muted">Record the supplier's invoice and optionally match its lines to goods already received. This does not make a payment or change stock.</p>
+            <form className="stack" onSubmit={createSupplierInvoice}>
+              <label className="field"><span>Supplier</span><select value={invoiceForm.supplier_id} onChange={(event) => setInvoiceForm((old) => ({ ...old, supplier_id: event.target.value, purchase_order_id: "" }))} required>
+                <option value="">Choose supplier</option>{suppliers.filter((supplier) => supplier.is_active).map((supplier) => <option key={supplier.id} value={supplier.id}>{supplier.name}</option>)}
+              </select></label>
+              <label className="field"><span>Match to purchase order (optional)</span><select value={invoiceForm.purchase_order_id} onChange={(event) => setInvoiceForm((old) => ({ ...old, purchase_order_id: event.target.value }))}>
+                <option value="">No purchase order match</option>{purchaseOrders.filter((order) => order.supplier_id === invoiceForm.supplier_id && ["partially_received", "received"].includes(order.status)).map((order) => <option key={order.id} value={order.id}>{order.po_number} · {order.status.replaceAll("_", " ")}</option>)}
+              </select></label>
+              <Input label="Supplier invoice number" value={invoiceForm.invoice_number} onChange={(value) => setInvoiceForm((old) => ({ ...old, invoice_number: value }))} required />
+              <Input label="Invoice date" type="date" value={invoiceForm.invoice_date} onChange={(value) => setInvoiceForm((old) => ({ ...old, invoice_date: value }))} required />
+              <Input label="Due date" type="date" value={invoiceForm.due_date} onChange={(value) => setInvoiceForm((old) => ({ ...old, due_date: value }))} />
+              <div className="divider"><div className="pos-heading"><b>Invoice lines</b><button className="quiet" type="button" onClick={() => setInvoiceLines((old) => [...old, { product_id: "", quantity: "1", unit_cost: "0.00", tax_rate: "20", match_purchase_order: false }])} disabled={busy || invoiceLines.length >= 300}>Add line</button></div>
+                {invoiceLines.map((line, index) => {
+                  const po = purchaseOrders.find((order) => order.id === invoiceForm.purchase_order_id);
+                  const poLine = po?.lines.find((item) => item.product_id === line.product_id);
+                  const available = poLine ? Math.max(0, Number(poLine.received_quantity)) : 0;
+                  return <div className="stack divider" key={index}>
+                    <label className="field"><span>Product {index + 1}</span><select value={line.product_id} onChange={(event) => setInvoiceLines((old) => old.map((item, i) => i === index ? { ...item, product_id: event.target.value, match_purchase_order: false } : item))} required>
+                      <option value="">Choose product</option>{products.filter((product) => product.is_active && (!invoiceLines.some((item, i) => i !== index && item.product_id === product.id))).map((product) => <option key={product.id} value={product.id}>{product.name}{product.sku ? " · " + product.sku : ""}</option>)}
+                    </select></label>
+                    <Input label="Quantity invoiced" type="number" min={0.001} step="0.001" value={line.quantity} onChange={(value) => setInvoiceLines((old) => old.map((item, i) => i === index ? { ...item, quantity: value } : item))} required />
+                    <Input label={"Unit cost (" + (selectedBusiness?.currency_code ?? "GBP") + ")"} type="number" min={0} step="0.01" value={line.unit_cost} onChange={(value) => setInvoiceLines((old) => old.map((item, i) => i === index ? { ...item, unit_cost: value } : item))} required />
+                    <Input label="VAT rate (%)" type="number" min={0} max={100} step="0.01" value={line.tax_rate} onChange={(value) => setInvoiceLines((old) => old.map((item, i) => i === index ? { ...item, tax_rate: value } : item))} required />
+                    {invoiceForm.purchase_order_id && poLine && <label className="check"><input type="checkbox" checked={line.match_purchase_order} onChange={(event) => setInvoiceLines((old) => old.map((item, i) => i === index ? { ...item, match_purchase_order: event.target.checked } : item))} /><span><b>Match to received purchase order</b><small>Received quantity: {available} · PO unit cost: {formatMoney(poLine.unit_cost_minor, po?.currency_code)}</small></span></label>}
+                    {invoiceLines.length > 1 && <button className="quiet danger" type="button" onClick={() => setInvoiceLines((old) => old.filter((_, i) => i !== index))}>Remove line</button>}
+                  </div>;
+                })}
+              </div>
+              <label className="field"><span>Notes</span><textarea rows={2} maxLength={2000} value={invoiceForm.notes} onChange={(event) => setInvoiceForm((old) => ({ ...old, notes: event.target.value }))} /></label>
+              <button className="primary" disabled={busy || !suppliers.some((supplier) => supplier.id === invoiceForm.supplier_id && supplier.is_active) || !invoiceForm.invoice_number.trim() || !invoiceForm.invoice_date || !invoiceLines.length || invoiceLines.some((line) => !products.some((product) => product.id === line.product_id && product.is_active))}>Record supplier invoice</button>
+            </form>
+          </section>
+          <section className="panel">
+            <div className="pos-heading"><div><p className="eyebrow">INVOICE REGISTER</p><h3>Supplier invoices</h3></div><span className="tag">{supplierInvoices.length} shown</span></div>
+            {!supplierInvoices.length && <p className="muted">No supplier invoices recorded yet.</p>}
+            <div className="stack">
+              {supplierInvoices.map((invoice) => <article className="role" key={invoice.id}>
+                <div className="pos-heading"><div><b>{invoice.invoice_number}</b><small>{invoice.supplier_name} · {new Date(invoice.invoice_date + "T00:00:00").toLocaleDateString("en-GB")}{invoice.due_date ? " · Due " + new Date(invoice.due_date + "T00:00:00").toLocaleDateString("en-GB") : ""}</small></div><span className="tag">{invoice.status.replaceAll("_", " ")}</span></div>
+                <div className="pos-heading"><b>{formatMoney(invoice.gross_total_minor, invoice.currency_code)}</b><small>Net {formatMoney(invoice.net_total_minor, invoice.currency_code)} · VAT {formatMoney(invoice.tax_total_minor, invoice.currency_code)}</small></div>
+                {invoice.purchase_order_id && <small>Purchase order: {purchaseOrders.find((order) => order.id === invoice.purchase_order_id)?.po_number ?? "Linked purchase order"}</small>}
+              </article>)}
+            </div>
+          </section>
+        </div>}
+\n        {section === "inventory" && <div className="columns">
           <section className="panel">
             <p className="eyebrow">INVENTORY CONTROL</p><h3>Stock operations</h3>
             <p className="muted">Choose a location to review stock, receive deliveries, transfer items and perform a stocktake. All changes are recorded in the stock movement ledger.</p>
