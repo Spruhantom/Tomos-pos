@@ -8,8 +8,8 @@ mod held_sales;
 mod inventory;
 mod sales;
 mod stock;
-mod suppliers;
 pub(crate) mod sumup;
+mod suppliers;
 
 use axum::{
     extract::{DefaultBodyLimit, Extension, State},
@@ -387,13 +387,15 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                     },
                     auth::require_permission,
                 ))
-                .merge(post(suppliers::create_supplier).route_layer(from_fn_with_state(
-                    auth::PermissionState {
-                        auth: auth_state.clone(),
-                        permission_key: "suppliers.manage",
-                    },
-                    auth::require_permission,
-                )))
+                .merge(
+                    post(suppliers::create_supplier).route_layer(from_fn_with_state(
+                        auth::PermissionState {
+                            auth: auth_state.clone(),
+                            permission_key: "suppliers.manage",
+                        },
+                        auth::require_permission,
+                    )),
+                )
                 .route_layer(from_fn_with_state(auth_state.clone(), auth::require_tenant)),
         )
         .route(
@@ -406,13 +408,15 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                     },
                     auth::require_permission,
                 ))
-                .merge(post(suppliers::create_purchase_order).route_layer(from_fn_with_state(
-                    auth::PermissionState {
-                        auth: auth_state.clone(),
-                        permission_key: "suppliers.manage",
-                    },
-                    auth::require_permission,
-                )))
+                .merge(
+                    post(suppliers::create_purchase_order).route_layer(from_fn_with_state(
+                        auth::PermissionState {
+                            auth: auth_state.clone(),
+                            permission_key: "suppliers.manage",
+                        },
+                        auth::require_permission,
+                    )),
+                )
                 .route_layer(from_fn_with_state(auth_state.clone(), auth::require_tenant)),
         )
         .route(
