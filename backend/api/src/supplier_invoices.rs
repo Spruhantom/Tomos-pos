@@ -295,7 +295,7 @@ pub async fn create_invoice(
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
         .ok_or(StatusCode::NOT_FOUND)?;
         if order.0 != supplier
-            || !["partially_received", "received"].contains(&order.1)
+            || (order.1 != "partially_received" && order.1 != "received")
             || order.2 != currency
         {
             return Err(StatusCode::CONFLICT);
