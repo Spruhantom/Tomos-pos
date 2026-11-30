@@ -779,7 +779,10 @@ export default function Home() {
         order.lines.forEach((line) => delete next[line.id]);
         return next;
       });
-      await Promise.all([loadPurchasing(), loadStockBalances()]);
+      await loadPurchasing();
+      setStockLocationId(order.location_id);
+      const balances = await api<StockBalance[]>("stock/balances?location_id=" + encodeURIComponent(order.location_id), { tenantId });
+      setStockBalances(balances);
       setNotice("Delivery recorded against " + order.po_number + ". Stock balances have been updated.");
     } catch (reason) { setError(errorText(reason)); }
     finally { setBusy(false); }
