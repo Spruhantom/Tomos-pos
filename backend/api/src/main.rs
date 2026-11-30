@@ -380,11 +380,18 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .route(
             "/api/v1/suppliers",
             get(suppliers::list_suppliers)
-                .post(suppliers::create_supplier)
                 .route_layer(from_fn_with_state(
                     auth::PermissionState {
                         auth: auth_state.clone(),
                         permission_key: "suppliers.read",
+                    },
+                    auth::require_permission,
+                ))
+                .post(suppliers::create_supplier)
+                .route_layer(from_fn_with_state(
+                    auth::PermissionState {
+                        auth: auth_state.clone(),
+                        permission_key: "suppliers.manage",
                     },
                     auth::require_permission,
                 ))
@@ -393,11 +400,18 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .route(
             "/api/v1/purchase-orders",
             get(suppliers::list_purchase_orders)
-                .post(suppliers::create_purchase_order)
                 .route_layer(from_fn_with_state(
                     auth::PermissionState {
                         auth: auth_state.clone(),
                         permission_key: "suppliers.read",
+                    },
+                    auth::require_permission,
+                ))
+                .post(suppliers::create_purchase_order)
+                .route_layer(from_fn_with_state(
+                    auth::PermissionState {
+                        auth: auth_state.clone(),
+                        permission_key: "suppliers.manage",
                     },
                     auth::require_permission,
                 ))
