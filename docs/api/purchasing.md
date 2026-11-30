@@ -106,3 +106,21 @@ Open **Suppliers & purchasing** in the TomOS POS workspace.
 5. Partial receipts leave the order open as `partially_received`; the order closes as `received` when every line is complete. The destination location's stock balance is refreshed after receiving.
 
 The web form supports multiple product lines per purchase order and prevents selecting the same product twice.
+
+
+## Supplier invoices and purchase-order matching
+
+### `GET /api/v1/supplier-invoices`
+Returns the 300 most recent supplier invoices, including supplier, dates, currency, status and totals.
+
+### `POST /api/v1/supplier-invoices`
+Records an invoice with product, quantity, unit cost and VAT rate on each line. Amounts use integer minor currency units and quantities support three decimal places. Tax is calculated per line with integer half-up rounding.
+
+Provide `purchase_order_id` to associate the invoice with an order. Set `match_purchase_order` to true on a line to match it to that product on the order. Matching is allowed only for an order belonging to the same supplier and currency which has received goods. The API prevents invoicing more units than have actually been received, after subtracting quantities already invoiced against the order.
+
+Matched lines include `unit_cost_variance_minor`: invoice unit cost minus the purchase-order unit cost. A positive value means the supplier charged more. Variances are shown for review; they do not silently change the purchase order or stock. Invoice statuses are `recorded`, `partially_matched` and `matched`.
+
+### `GET /api/v1/supplier-invoices/{invoice_id}`
+Returns the invoice header, totals and line-level match and unit-cost variance details.
+
+Invoice recording never creates stock movements, marks an invoice paid or initiates a bank payment. Goods receipts remain the only purchasing workflow that adds stock.
