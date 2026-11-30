@@ -61,3 +61,6 @@ ALTER TABLE pos_supplier_invoice_lines FORCE ROW LEVEL SECURITY;
 CREATE POLICY pos_supplier_invoice_lines_tenant_isolation ON pos_supplier_invoice_lines
  USING (tenant_id = NULLIF(current_setting('app.tenant_id', TRUE), '')::uuid)
  WITH CHECK (tenant_id = NULLIF(current_setting('app.tenant_id', TRUE), '')::uuid);
+
+ALTER TABLE pos_supplier_invoices
+    ADD COLUMN supplier_stated_gross_minor BIGINT CHECK (supplier_stated_gross_minor >= 0);
