@@ -105,4 +105,4 @@ Open **Suppliers & purchasing** in the TomOS POS workspace.
 4. When a delivery arrives, enter the quantity received against each outstanding line and record the delivery.
 5. Partial receipts leave the order open as `partially_received`; the order closes as `received` when every line is complete. The destination location's stock balance is refreshed after receiving.
 
-The first web form creates one product line per purchase order. The API supports multiple lines, so multi-line order entry can be added without a database change.
+The web form supports multiple product lines per purchase order and prevents selecting the same product twice.
