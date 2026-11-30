@@ -9,8 +9,8 @@ mod inventory;
 mod sales;
 mod stock;
 pub(crate) mod sumup;
-mod suppliers;
 mod supplier_invoices;
+mod suppliers;
 
 use axum::{
     extract::{DefaultBodyLimit, Extension, State},
