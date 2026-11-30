@@ -144,6 +144,7 @@ struct WebhookTokenRow {
 #[derive(FromRow)]
 struct AttemptRow {
     id: uuid::Uuid,
+    sale_id: uuid::Uuid,
     client_transaction_id: String,
     merchant_code: String,
     status: String,
@@ -212,7 +213,7 @@ pub(crate) async fn webhook(
     }
 
     let attempt = match sqlx::query_as::<_, AttemptRow>(
-        "SELECT id, client_transaction_id, merchant_code, status \
+        "SELECT id, sale_id, client_transaction_id, merchant_code, status \
          FROM sumup_payment_attempts WHERE id = $1",
     )
     .bind(token_record.attempt_id)
@@ -299,6 +300,16 @@ pub(crate) async fn webhook(
                 .await
                 {
                     Ok(sale_result) if sale_result.rows_affected() == 1 => {
+                        if let Err(error) = crate::inventory::record_sale_movements(
+                            &mut tx,
+                            token_record.tenant_id,
+                            attempt.sale_id,
+                        )
+                        .await
+                        {
+                            tracing::error!(%error, attempt_id = %attempt.id, "SumUp sale stock deduction failed");
+                            return StatusCode::SERVICE_UNAVAILABLE;
+                        }
                         if let Err(error) = sqlx::query(
                             "INSERT INTO audit_events \
                              (tenant_id, actor_user_id, event_type, entity_type, entity_id, event_data) \

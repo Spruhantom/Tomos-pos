@@ -83,3 +83,12 @@ Creates a linked negative `transfer_out` and positive `transfer_in` movement in 
 `GET /api/v1/stock/balances?location_id={location_id}`
 
 Requires `inventory.read`. Returns each active product and its current quantity at the selected active location. Balances are derived from the append-only movement ledger, not maintained as a separate mutable counter.
+
+
+## Stock deduction on completed sales
+
+Product basket checkout now requires an active `location_id` in the current tenant. The till asks the operator to select the sale location and preserves that location when recovering an unpaid checkout after a refresh.
+
+When cash is accepted or SumUp confirms a successful card payment, the payment settlement transaction appends one negative `sold` movement per product to `pos_stock_movements`, linked to the sale. Failed or pending payments do not change stock. Duplicate provider callbacks do not post duplicate movements because the sale/payment transition is applied once.
+
+Stock quantities are derived from the movement ledger. Sales are recorded even when the resulting balance is negative; this preserves the record of a completed payment and highlights that stock needs reconciliation rather than silently losing a paid sale. Use receiving, transfers and stocktaking to correct on-hand quantities.

@@ -146,6 +146,7 @@ pub struct ActiveCheckoutResponse {
     pub amount_minor: i64,
     pub currency: String,
     pub sale_status: String,
+    pub location_id: Option<String>,
     pub lines: Vec<ActiveCheckoutLine>,
     pub payment_attempt: Option<ActivePaymentAttempt>,
 }
@@ -156,6 +157,7 @@ struct ActiveCheckoutRow {
     amount_minor: i64,
     currency: String,
     status: String,
+    location_id: Option<uuid::Uuid>,
 }
 
 #[derive(FromRow)]
@@ -189,7 +191,7 @@ pub async fn get_active_checkout(
         })?;
 
     let Some(sale) = sqlx::query_as::<_, ActiveCheckoutRow>(
-        "SELECT id, amount_minor, currency, status FROM pos_sales \
+        "SELECT id, amount_minor, currency, status, location_id FROM pos_sales \
          WHERE created_by = $1 AND status = 'unpaid' \
          ORDER BY created_at DESC LIMIT 1",
     )
@@ -255,6 +257,7 @@ pub async fn get_active_checkout(
         amount_minor: sale.amount_minor,
         currency: sale.currency,
         sale_status: sale.status,
+        location_id: sale.location_id.map(|id| id.to_string()),
         lines,
         payment_attempt: attempt.map(|item| ActivePaymentAttempt {
             id: item.id.to_string(),

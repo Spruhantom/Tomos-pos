@@ -9,6 +9,7 @@ use sqlx::FromRow;
 use crate::{
     audit::{self, AuditEntityType, AuditEventType},
     auth::{self, AuthContext, AuthState},
+    inventory,
 };
 
 #[derive(Debug, Deserialize)]
@@ -120,6 +121,13 @@ pub async fn take_cash_payment(
         tracing::error!(%error, sale_id = %sale.id, "cash sale settlement failed");
         StatusCode::INTERNAL_SERVER_ERROR
     })?;
+
+    inventory::record_sale_movements(&mut tx, context.tenant_id, sale.id)
+        .await
+        .map_err(|error| {
+            tracing::error!(%error, sale_id = %sale.id, "cash sale stock deduction failed");
+            StatusCode::INTERNAL_SERVER_ERROR
+        })?;
 
     audit::record_event(
         &mut tx,

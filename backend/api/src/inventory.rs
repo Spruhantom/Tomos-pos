@@ -355,6 +355,87 @@ pub async fn get_balances(
     ))
 }
 
+#[derive(FromRow)]
+struct SaleStockLine {
+    product_id: uuid::Uuid,
+    quantity: i32,
+}
+
+/// Deplete stock only after a sale has been successfully settled. The caller
+/// must invoke this inside the same transaction as the unpaid -> paid update.
+/// A sale without a selected location is a legacy amount-only sale and has no
+/// inventory movements to post.
+pub(crate) async fn record_sale_movements(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    tenant_id: uuid::Uuid,
+    sale_id: uuid::Uuid,
+) -> Result<(), sqlx::Error> {
+    let location_id = sqlx::query_scalar::<_, Option<uuid::Uuid>>(
+        "SELECT location_id FROM pos_sales WHERE tenant_id = $1 AND id = $2",
+    )
+    .bind(tenant_id)
+    .bind(sale_id)
+    .fetch_one(&mut **tx)
+    .await?;
+    let Some(location_id) = location_id else {
+        return Ok(());
+    };
+
+    let lines = sqlx::query_as::<_, SaleStockLine>(
+        "SELECT product_id, SUM(quantity)::integer AS quantity
+         FROM pos_sale_lines
+         WHERE tenant_id = $1 AND sale_id = $2
+         GROUP BY product_id ORDER BY product_id",
+    )
+    .bind(tenant_id)
+    .bind(sale_id)
+    .fetch_all(&mut **tx)
+    .await?;
+
+    // Lock products in a stable order so concurrent sales and transfers cannot
+    // interleave ledger writes for the same product in inconsistent order.
+    let product_ids: Vec<uuid::Uuid> = lines.iter().map(|line| line.product_id).collect();
+    if !product_ids.is_empty() {
+        let locked: Vec<uuid::Uuid> = sqlx::query_scalar(
+            "SELECT id FROM pos_products
+             WHERE tenant_id = $1 AND id = ANY($2)
+             ORDER BY id FOR UPDATE",
+        )
+        .bind(tenant_id)
+        .bind(&product_ids)
+        .fetch_all(&mut **tx)
+        .await?;
+        if locked.len() != product_ids.len() {
+            return Err(sqlx::Error::RowNotFound);
+        }
+    }
+
+    for line in lines {
+        if line.quantity <= 0 {
+            return Err(sqlx::Error::Protocol(
+                "sale line quantity must be positive".into(),
+            ));
+        }
+        sqlx::query(
+            "INSERT INTO pos_stock_movements
+             (tenant_id, location_id, product_id, movement_type, quantity_delta,
+              reference_type, reference_id, note, created_by)
+             SELECT $1, $2, $3, 'sold', -$4::numeric, 'sale', $5,
+                    'Stock deducted for completed sale', created_by
+             FROM pos_sales WHERE tenant_id = $1 AND id = $5",
+        )
+        .bind(tenant_id)
+        .bind(location_id)
+        .bind(line.product_id)
+        .bind(line.quantity)
+        .bind(sale_id)
+        .execute(&mut **tx)
+        .await?;
+    }
+
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::valid_positive_quantity;

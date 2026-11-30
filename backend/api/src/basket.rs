@@ -16,6 +16,7 @@ const MAX_QUANTITY: u32 = 10_000;
 
 #[derive(Debug, Deserialize)]
 pub struct CreateBasketRequest {
+    pub location_id: uuid::Uuid,
     pub lines: Vec<BasketLineRequest>,
 }
 
@@ -118,6 +119,24 @@ pub async fn create_basket_sale(
             StatusCode::INTERNAL_SERVER_ERROR
         })?;
 
+    let active_location: bool = sqlx::query_scalar(
+        "SELECT EXISTS (
+            SELECT 1 FROM business_locations
+            WHERE tenant_id = $1 AND id = $2 AND is_active = TRUE
+        )",
+    )
+    .bind(context.tenant_id)
+    .bind(request.location_id)
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(|error| {
+        tracing::error!(%error, "basket stock location lookup failed");
+        StatusCode::INTERNAL_SERVER_ERROR
+    })?;
+    if !active_location {
+        return Err(StatusCode::BAD_REQUEST);
+    }
+
     let mut currency: Option<String> = None;
     let mut net_total: i64 = 0;
     let mut tax_total: i64 = 0;
@@ -186,13 +205,14 @@ pub async fn create_basket_sale(
     let currency = currency.ok_or(StatusCode::BAD_REQUEST)?;
 
     let sale_id: uuid::Uuid = sqlx::query_scalar(
-        "INSERT INTO pos_sales (tenant_id, amount_minor, currency, created_by) \
-         VALUES ($1, $2, $3, $4) RETURNING id",
+        "INSERT INTO pos_sales (tenant_id, amount_minor, currency, created_by, location_id) \
+         VALUES ($1, $2, $3, $4, $5) RETURNING id",
     )
     .bind(context.tenant_id)
     .bind(gross_total)
     .bind(&currency)
     .bind(context.user_id)
+    .bind(request.location_id)
     .fetch_one(&mut *tx)
     .await
     .map_err(|error| {
