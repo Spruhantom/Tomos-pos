@@ -73,7 +73,8 @@
 - [ ] Scannable barcode graphics on label templates, label-printer sizing and physical printer acceptance tests.
 - [x] Initial stock receiving and inter-location transfers, with append-only paired ledger entries and derived location balances.
 - [x] Automatic stock depletion for cash and confirmed SumUp sales, tied to the till-selected location and posted transactionally to the immutable movement ledger.
-- [ ] Supplier-linked purchase orders, advanced adjustments, negative-stock alerts and live stock balance reporting UI.
+- [x] Tenant-scoped supplier directory and purchase orders with partial goods receiving posted atomically to the immutable stock ledger.
+- [ ] Advanced adjustments, negative-stock alerts and live stock balance reporting UI.
 - [x] Camera barcode scanning using the browser native BarcodeDetector API where supported, with rear-camera preference, format capability checks, permission/error handling and automatic stream cleanup.
 
 - Products, services, categories, variants and barcodes.
