@@ -92,7 +92,7 @@ Each accepted line updates its received quantity and creates a `received` moveme
 - Supplier, order and order-line tables have tenant RLS policies.
 - Purchase-order receiving writes to the existing append-only stock ledger; it never edits stock balances directly.
 - All supplier and purchasing mutations write server-defined audit events in the same transaction.
-- The current release adds API and database foundations. A dedicated purchasing screen, editing/cancellation workflows, supplier statement matching and supplier invoice reconciliation remain follow-up work.
+- Supplier invoice recording and purchase-order matching are available through the supplier invoice API and web workspace. Invoice editing, cancellation, supplier statement matching and payment recording remain future work.
 
 
 ## Web application
@@ -124,3 +124,12 @@ Matched lines include `unit_cost_variance_minor`: invoice unit cost minus the pu
 Returns the invoice header, totals and line-level match and unit-cost variance details.
 
 Invoice recording never creates stock movements, marks an invoice paid or initiates a bank payment. Goods receipts remain the only purchasing workflow that adds stock.
+
+
+## Supplier invoice web workflow
+
+Open **Supplier invoices** in the POS workspace. Select an active supplier, enter the invoice number and dates, add product lines with quantities, unit costs and VAT rates, and optionally select a received purchase order. Tick the match option on each relevant line to reconcile it against received quantities. The workspace previews net, VAT and gross totals before submission.
+
+The invoice register shows recorded totals and matching status. Open **View matching details** to review each matched line's unit-cost variance against the purchase order. A positive variance means the supplier's unit price is higher than the agreed purchase-order price. The server enforces remaining uninvoiced received quantities; the UI's displayed received quantity is informational only.
+
+Invoice recording is not payment approval or payment settlement. The current workflow does not record payment status or attach scanned invoice files.
