@@ -73,7 +73,8 @@ export default function Home() {
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
   const [purchaseOrders, setPurchaseOrders] = useState<PurchaseOrder[]>([]);
   const [supplierForm, setSupplierForm] = useState({ name: "", contact_name: "", email: "", phone: "", website: "", notes: "" });
-  const [purchaseForm, setPurchaseForm] = useState({ supplier_id: "", location_id: "", product_id: "", quantity: "1", unit_cost: "0.00", expected_delivery_date: "", notes: "" });
+  const [purchaseForm, setPurchaseForm] = useState({ supplier_id: "", location_id: "", expected_delivery_date: "", notes: "" });
+  const [purchaseLines, setPurchaseLines] = useState<Array<{ product_id: string; quantity: string; unit_cost: string }>>([{ product_id: "", quantity: "1", unit_cost: "0.00" }]);
   const [receivingQuantities, setReceivingQuantities] = useState<Record<string, string>>({});
 
   const [receiptProductId, setReceiptProductId] = useState("");
@@ -723,11 +724,15 @@ export default function Home() {
 
   async function createPurchaseOrder(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (busy || !purchaseForm.supplier_id || !purchaseForm.location_id || !purchaseForm.product_id) return;
-    const quantity = Number(purchaseForm.quantity);
-    const cost = Number(purchaseForm.unit_cost);
-    if (!Number.isFinite(quantity) || quantity <= 0 || !Number.isFinite(cost) || cost < 0) {
-      setError("Enter a valid order quantity and unit cost.");
+    if (busy || !purchaseForm.supplier_id || !purchaseForm.location_id || !purchaseLines.length) return;
+    const productIds = purchaseLines.map((line) => line.product_id);
+    if (productIds.some((id) => !id) || new Set(productIds).size !== productIds.length) {
+      setError("Choose a different product for each purchase order line.");
+      return;
+    }
+    if (purchaseLines.some((line) => !Number.isFinite(Number(line.quantity)) || Number(line.quantity) <= 0
+      || !Number.isFinite(Number(line.unit_cost)) || Number(line.unit_cost) < 0)) {
+      setError("Enter a valid quantity and unit cost for every order line.");
       return;
     }
     setBusy(true); setError(""); setNotice("");
@@ -740,10 +745,11 @@ export default function Home() {
           currency_code: selectedBusiness?.currency_code ?? "GBP",
           expected_delivery_date: purchaseForm.expected_delivery_date || undefined,
           notes: purchaseForm.notes.trim() || undefined,
-          lines: [{ product_id: purchaseForm.product_id, ordered_quantity: purchaseForm.quantity, unit_cost_minor: Math.round(cost * 100) }],
+          lines: purchaseLines.map((line) => ({ product_id: line.product_id, ordered_quantity: line.quantity, unit_cost_minor: Math.round(Number(line.unit_cost) * 100) })),
         },
       });
-      setPurchaseForm((old) => ({ ...old, product_id: "", quantity: "1", unit_cost: "0.00", expected_delivery_date: "", notes: "" }));
+      setPurchaseForm((old) => ({ ...old, expected_delivery_date: "", notes: "" }));
+      setPurchaseLines([{ product_id: "", quantity: "1", unit_cost: "0.00" }]);
       await loadPurchasing();
       setNotice("Draft purchase order created. Issue it when you are ready to send it to the supplier.");
     } catch (reason) { setError(errorText(reason)); }
@@ -1116,14 +1122,20 @@ export default function Home() {
               <label className="field"><span>Delivery location</span><select value={purchaseForm.location_id} onChange={(event) => setPurchaseForm((old) => ({ ...old, location_id: event.target.value }))} required>
                 <option value="">Choose location</option>{locations.filter((location) => location.is_active).map((location) => <option key={location.id} value={location.id}>{location.name}</option>)}
               </select></label>
-              <label className="field"><span>Product</span><select value={purchaseForm.product_id} onChange={(event) => setPurchaseForm((old) => ({ ...old, product_id: event.target.value }))} required>
-                <option value="">Choose product</option>{products.filter((product) => product.is_active).map((product) => <option key={product.id} value={product.id}>{product.name}{product.sku ? " · " + product.sku : ""}</option>)}
-              </select></label>
-              <Input label="Quantity ordered" type="number" min={0.001} step="0.001" value={purchaseForm.quantity} onChange={(value) => setPurchaseForm((old) => ({ ...old, quantity: value }))} required />
-              <Input label={"Unit cost (" + (selectedBusiness?.currency_code ?? "GBP") + ")"} type="number" min={0} step="0.01" value={purchaseForm.unit_cost} onChange={(value) => setPurchaseForm((old) => ({ ...old, unit_cost: value }))} required />
+              <div className="stack">
+                <div className="pos-heading"><b>Order lines</b><button className="quiet" type="button" onClick={() => setPurchaseLines((old) => [...old, { product_id: "", quantity: "1", unit_cost: "0.00" }])} disabled={busy || purchaseLines.length >= 500}>Add product</button></div>
+                {purchaseLines.map((line, index) => <div className="stack divider" key={index}>
+                  <label className="field"><span>Product {index + 1}</span><select value={line.product_id} onChange={(event) => setPurchaseLines((old) => old.map((item, i) => i === index ? { ...item, product_id: event.target.value } : item))} required>
+                    <option value="">Choose product</option>{products.filter((product) => product.is_active && (!purchaseLines.some((item, i) => i !== index && item.product_id === product.id))).map((product) => <option key={product.id} value={product.id}>{product.name}{product.sku ? " · " + product.sku : ""}</option>)}
+                  </select></label>
+                  <Input label="Quantity ordered" type="number" min={0.001} step="0.001" value={line.quantity} onChange={(value) => setPurchaseLines((old) => old.map((item, i) => i === index ? { ...item, quantity: value } : item))} required />
+                  <Input label={"Unit cost (" + (selectedBusiness?.currency_code ?? "GBP") + ")"} type="number" min={0} step="0.01" value={line.unit_cost} onChange={(value) => setPurchaseLines((old) => old.map((item, i) => i === index ? { ...item, unit_cost: value } : item))} required />
+                  {purchaseLines.length > 1 && <button className="quiet danger" type="button" onClick={() => setPurchaseLines((old) => old.filter((_, i) => i !== index))}>Remove line</button>}
+                </div>)}
+              </div>
               <Input label="Expected delivery date" type="date" value={purchaseForm.expected_delivery_date} onChange={(value) => setPurchaseForm((old) => ({ ...old, expected_delivery_date: value }))} />
               <label className="field"><span>Order notes</span><textarea rows={2} maxLength={2000} value={purchaseForm.notes} onChange={(event) => setPurchaseForm((old) => ({ ...old, notes: event.target.value }))} /></label>
-              <button className="primary" disabled={busy || !suppliers.some((supplier) => supplier.id === purchaseForm.supplier_id && supplier.is_active) || !locations.some((location) => location.id === purchaseForm.location_id && location.is_active) || !products.some((product) => product.id === purchaseForm.product_id && product.is_active)}>Create draft purchase order</button>
+              <button className="primary" disabled={busy || !suppliers.some((supplier) => supplier.id === purchaseForm.supplier_id && supplier.is_active) || !locations.some((location) => location.id === purchaseForm.location_id && location.is_active) || !purchaseLines.length || purchaseLines.some((line) => !products.some((product) => product.id === line.product_id && product.is_active)) || new Set(purchaseLines.map((line) => line.product_id)).size !== purchaseLines.length}>Create draft purchase order</button>
             </form>
           </section>
           <section className="panel" style={{ gridColumn: "1 / -1" }}>
