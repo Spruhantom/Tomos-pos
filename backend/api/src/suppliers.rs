@@ -153,7 +153,7 @@ async fn load_order(
 ) -> Result<PurchaseOrder, StatusCode> {
     let row = sqlx::query_as::<_, OrderRow>(
         "SELECT o.id, o.po_number, o.supplier_id, s.name AS supplier_name, o.location_id, o.status,
-                o.currency_code, o.expected_delivery_date::text AS expected_delivery_date, o.notes
+                o.currency_code, o.expected_delivery_date AS expected_delivery_date, o.notes
          FROM pos_purchase_orders o JOIN pos_suppliers s ON s.tenant_id=o.tenant_id AND s.id=o.supplier_id
          WHERE o.tenant_id=$1 AND o.id=$2"
     ).bind(tenant_id).bind(id).fetch_optional(&mut **tx).await.map_err(|e| {
@@ -284,15 +284,12 @@ pub async fn receive_purchase_order(
     for (line_id,quantity) in parsed{
         let line=sqlx::query_as::<_,(uuid::Uuid,String,String)>("SELECT product_id,ordered_quantity::text,received_quantity::text FROM pos_purchase_order_lines WHERE tenant_id=$1 AND purchase_order_id=$2 AND id=$3 FOR UPDATE")
             .bind(context.tenant_id).bind(id).bind(line_id).fetch_optional(&mut *tx).await.map_err(|_|StatusCode::INTERNAL_SERVER_ERROR)?.ok_or(StatusCode::NOT_FOUND)?;
-        let ordered=line.1.parse::<f64>().map_err(|_|StatusCode::INTERNAL_SERVER_ERROR)?;
-        let received=line.2.parse::<f64>().map_err(|_|StatusCode::INTERNAL_SERVER_ERROR)?;
-        let incoming=quantity.parse::<f64>().map_err(|_|StatusCode::BAD_REQUEST)?;
-        if received+incoming>ordered+0.0000001{return Err(StatusCode::CONFLICT);}
+        let updated=sqlx::query_scalar::<_,uuid::Uuid>("UPDATE pos_purchase_order_lines SET received_quantity=received_quantity+$4::numeric WHERE tenant_id=$1 AND purchase_order_id=$2 AND id=$3 AND received_quantity+$4::numeric<=ordered_quantity RETURNING product_id")
+            .bind(context.tenant_id).bind(id).bind(line_id).bind(&quantity).fetch_optional(&mut *tx).await.map_err(|_|StatusCode::INTERNAL_SERVER_ERROR)?;
+        let Some(product_id)=updated else{return Err(StatusCode::CONFLICT);};
         let movement=sqlx::query_scalar::<_,uuid::Uuid>("INSERT INTO pos_stock_movements (tenant_id,location_id,product_id,movement_type,quantity_delta,reference_type,reference_id,note,created_by) VALUES ($1,$2,$3,'received',$4::numeric,'purchase_order',$5,$6,$7) RETURNING id")
-            .bind(context.tenant_id).bind(order.1).bind(line.0).bind(&quantity).bind(id).bind(input.note.as_deref().or(Some(order.2.as_str()))).bind(context.user_id)
+            .bind(context.tenant_id).bind(order.1).bind(product_id).bind(&quantity).bind(id).bind(input.note.as_deref().or(Some(order.2.as_str()))).bind(context.user_id)
             .fetch_one(&mut *tx).await.map_err(|e|{tracing::error!(%e,"purchase order stock movement insert failed");StatusCode::INTERNAL_SERVER_ERROR})?;
-        sqlx::query("UPDATE pos_purchase_order_lines SET received_quantity=received_quantity+$4::numeric WHERE tenant_id=$1 AND purchase_order_id=$2 AND id=$3")
-            .bind(context.tenant_id).bind(id).bind(line_id).bind(&quantity).execute(&mut *tx).await.map_err(|_|StatusCode::INTERNAL_SERVER_ERROR)?;
         movement_ids.push(movement);
     }
     let remaining:i64=sqlx::query_scalar("SELECT COUNT(*) FROM pos_purchase_order_lines WHERE tenant_id=$1 AND purchase_order_id=$2 AND received_quantity<ordered_quantity")
