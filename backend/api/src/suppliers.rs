@@ -314,7 +314,7 @@ pub async fn create_purchase_order(
         return Err(StatusCode::NOT_FOUND);
     }
     let id = uuid::Uuid::new_v4();
-    let number = format!("PO-{}", &id.simple().to_string()[..10].to_uppercase());
+    let number = format!("PO-{}", id.simple().to_string()[..10].to_uppercase());
     sqlx::query("INSERT INTO pos_purchase_orders (id,tenant_id,supplier_id,location_id,po_number,currency_code,expected_delivery_date,notes,created_by) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)")
         .bind(id).bind(context.tenant_id).bind(supplier_id).bind(location_id).bind(&number)
         .bind(input.currency_code.unwrap_or_else(||"GBP".to_string())).bind(delivery_date).bind(input.notes).bind(context.user_id)
@@ -444,8 +444,6 @@ pub async fn receive_purchase_order(
     }
     let mut movement_ids = Vec::new();
     for (line_id, quantity) in parsed {
-        let line=sqlx::query_scalar::<_,uuid::Uuid>("SELECT product_id FROM pos_purchase_order_lines WHERE tenant_id=$1 AND purchase_order_id=$2 AND id=$3 FOR UPDATE")
-            .bind(context.tenant_id).bind(id).bind(line_id).fetch_optional(&mut *tx).await.map_err(|_|StatusCode::INTERNAL_SERVER_ERROR)?.ok_or(StatusCode::NOT_FOUND)?;
         let updated=sqlx::query_scalar::<_,uuid::Uuid>("UPDATE pos_purchase_order_lines SET received_quantity=received_quantity+$4::numeric WHERE tenant_id=$1 AND purchase_order_id=$2 AND id=$3 AND received_quantity+$4::numeric<=ordered_quantity RETURNING product_id")
             .bind(context.tenant_id).bind(id).bind(line_id).bind(&quantity).fetch_optional(&mut *tx).await.map_err(|_|StatusCode::INTERNAL_SERVER_ERROR)?;
         let Some(product_id) = updated else {
