@@ -11,12 +11,16 @@ type Member = { membership_id: string; email: string; display_name: string; stat
 type Invitation = { id: string; email: string; expires_at: string; status: string };
 type Role = { id: string; key: string; display_name: string; is_system: boolean; permissions: string[] };
 type Permission = { key: string; description: string };
-type Section = "overview" | "pos" | "catalogue" | "inventory" | "business" | "staff" | "roles";
+type Section = "overview" | "pos" | "catalogue" | "inventory" | "purchasing" | "business" | "staff" | "roles";
 type ProductBarcode = { value: string; symbology: string; is_primary: boolean };
 type Product = { id: string; barcode?: string | null; barcodes?: ProductBarcode[]; sku: string | null; name: string; description?: string | null; unit_price_minor: number; currency: string; tax_rate_bps: number; is_active: boolean };
 type StockCountLine = { product_id: string; product_name: string; sku: string | null; barcode: string | null; expected_quantity: string; counted_quantity: string | null };
 type StockCount = { id: string; location_id: string; status: string; lines: StockCountLine[] };
 type StockBalance = { product_id: string; product_name: string; sku: string | null; quantity: string };
+type Supplier = { id: string; name: string; contact_name: string | null; email: string | null; phone: string | null; website: string | null; address: Record<string, unknown>; notes: string | null; is_active: boolean };
+type PurchaseOrderLine = { id: string; product_id: string; product_name: string; ordered_quantity: string; received_quantity: string; unit_cost_minor: number };
+type PurchaseOrder = { id: string; po_number: string; supplier_id: string; supplier_name: string; location_id: string; status: string; currency_code: string; expected_delivery_date: string | null; notes: string | null; lines: PurchaseOrderLine[] };
+
 type BasketLine = { product: Product; quantity: number };
 type CashReceipt = { sale_id: string; payment_id: string; amount_minor: number; tendered_minor: number; change_minor: number; currency: string; status: string };
 type SumUpReaderConfig = { enabled: boolean; reader_id: string | null };
@@ -66,6 +70,13 @@ export default function Home() {
   const [posLocationId, setPosLocationId] = useState("");
   const [stockCount, setStockCount] = useState<StockCount | null>(null);
   const [stockBalances, setStockBalances] = useState<StockBalance[]>([]);
+  const [suppliers, setSuppliers] = useState<Supplier[]>([]);
+  const [purchaseOrders, setPurchaseOrders] = useState<PurchaseOrder[]>([]);
+  const [supplierForm, setSupplierForm] = useState({ name: "", contact_name: "", email: "", phone: "", website: "", notes: "" });
+  const [purchaseForm, setPurchaseForm] = useState({ supplier_id: "", location_id: "", expected_delivery_date: "", notes: "" });
+  const [purchaseLines, setPurchaseLines] = useState<Array<{ product_id: string; quantity: string; unit_cost: string }>>([{ product_id: "", quantity: "1", unit_cost: "0.00" }]);
+  const [receivingQuantities, setReceivingQuantities] = useState<Record<string, string>>({});
+
   const [receiptProductId, setReceiptProductId] = useState("");
   const [receiptQuantity, setReceiptQuantity] = useState("1");
   const [receiptNote, setReceiptNote] = useState("");
@@ -201,6 +212,26 @@ export default function Home() {
     } catch (reason) { setError(errorText(reason)); }
   }, [tenantId]);
 
+
+  const loadPurchasing = useCallback(async () => {
+    if (!tenantId) return;
+    try {
+      const [supplierRows, orderRows] = await Promise.all([
+        api<Supplier[]>("suppliers", { tenantId }),
+        api<PurchaseOrder[]>("purchase-orders", { tenantId }),
+      ]);
+      setSuppliers(supplierRows);
+      setPurchaseOrders(orderRows);
+      setPurchaseForm((old) => ({
+        ...old,
+        supplier_id: supplierRows.some((item) => item.id === old.supplier_id && item.is_active)
+          ? old.supplier_id : (supplierRows.find((item) => item.is_active)?.id ?? ""),
+        location_id: locations.some((item) => item.id === old.location_id && item.is_active)
+          ? old.location_id : (locations.find((item) => item.is_active)?.id ?? ""),
+      }));
+    } catch (reason) { setError(errorText(reason)); }
+  }, [tenantId, locations]);
+
   const loadStockBalances = useCallback(async () => {
     if (!tenantId || !stockLocationId) { setStockBalances([]); return; }
     try {
@@ -262,6 +293,7 @@ export default function Home() {
 
   useEffect(() => { if (section === "pos" || section === "catalogue" || section === "inventory") void loadProducts(); if (section === "pos") { void loadHeldSales(); void loadSumUpConfig(); void loadActiveCheckout(); } }, [section, loadProducts, loadHeldSales, loadSumUpConfig, loadActiveCheckout]);
   useEffect(() => { if (section === "inventory" && stockLocationId) void loadStockBalances(); }, [section, stockLocationId, loadStockBalances]);
+  useEffect(() => { if (section === "purchasing") { void loadProducts(); void loadPurchasing(); } }, [section, loadProducts, loadPurchasing]);
 
   const basketTotal = basket.reduce((sum, line) => sum + line.product.unit_price_minor * line.quantity, 0);
   const basketCurrency = basket[0]?.product.currency ?? selectedBusiness?.currency_code ?? "GBP";
@@ -666,6 +698,102 @@ export default function Home() {
     finally { setBusy(false); }
   }
 
+
+  async function createSupplier(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (busy || !supplierForm.name.trim()) return;
+    setBusy(true); setError(""); setNotice("");
+    try {
+      await api<Supplier>("suppliers", {
+        method: "POST", tenantId,
+        body: {
+          name: supplierForm.name.trim(),
+          contact_name: supplierForm.contact_name.trim() || undefined,
+          email: supplierForm.email.trim() || undefined,
+          phone: supplierForm.phone.trim() || undefined,
+          website: supplierForm.website.trim() || undefined,
+          notes: supplierForm.notes.trim() || undefined,
+        },
+      });
+      setSupplierForm({ name: "", contact_name: "", email: "", phone: "", website: "", notes: "" });
+      await loadPurchasing();
+      setNotice("Supplier saved.");
+    } catch (reason) { setError(errorText(reason)); }
+    finally { setBusy(false); }
+  }
+
+  async function createPurchaseOrder(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (busy || !purchaseForm.supplier_id || !purchaseForm.location_id || !purchaseLines.length) return;
+    const productIds = purchaseLines.map((line) => line.product_id);
+    if (productIds.some((id) => !id) || new Set(productIds).size !== productIds.length) {
+      setError("Choose a different product for each purchase order line.");
+      return;
+    }
+    if (purchaseLines.some((line) => !Number.isFinite(Number(line.quantity)) || Number(line.quantity) <= 0
+      || !Number.isFinite(Number(line.unit_cost)) || Number(line.unit_cost) < 0)) {
+      setError("Enter a valid quantity and unit cost for every order line.");
+      return;
+    }
+    setBusy(true); setError(""); setNotice("");
+    try {
+      await api<PurchaseOrder>("purchase-orders", {
+        method: "POST", tenantId,
+        body: {
+          supplier_id: purchaseForm.supplier_id,
+          location_id: purchaseForm.location_id,
+          currency_code: selectedBusiness?.currency_code ?? "GBP",
+          expected_delivery_date: purchaseForm.expected_delivery_date || undefined,
+          notes: purchaseForm.notes.trim() || undefined,
+          lines: purchaseLines.map((line) => ({ product_id: line.product_id, ordered_quantity: line.quantity, unit_cost_minor: Math.round(Number(line.unit_cost) * 100) })),
+        },
+      });
+      setPurchaseForm((old) => ({ ...old, expected_delivery_date: "", notes: "" }));
+      setPurchaseLines([{ product_id: "", quantity: "1", unit_cost: "0.00" }]);
+      await loadPurchasing();
+      setNotice("Draft purchase order created. Issue it when you are ready to send it to the supplier.");
+    } catch (reason) { setError(errorText(reason)); }
+    finally { setBusy(false); }
+  }
+
+  async function issuePurchaseOrder(order: PurchaseOrder) {
+    if (busy || order.status !== "draft") return;
+    if (!window.confirm("Issue purchase order " + order.po_number + "?")) return;
+    setBusy(true); setError(""); setNotice("");
+    try {
+      await api<PurchaseOrder>("purchase-orders/" + order.id + "/issue", { method: "POST", tenantId });
+      await loadPurchasing();
+      setNotice(order.po_number + " issued.");
+    } catch (reason) { setError(errorText(reason)); }
+    finally { setBusy(false); }
+  }
+
+  async function receivePurchaseOrder(order: PurchaseOrder) {
+    if (busy || !["ordered", "partially_received"].includes(order.status)) return;
+    const lines = order.lines
+      .map((line) => ({ purchase_order_line_id: line.id, quantity: (receivingQuantities[line.id] ?? "").trim() }))
+      .filter((line) => line.quantity && Number(line.quantity) > 0);
+    if (!lines.length) { setError("Enter at least one quantity to receive."); return; }
+    setBusy(true); setError(""); setNotice("");
+    try {
+      await api("purchase-orders/" + order.id + "/receipts", {
+        method: "POST", tenantId,
+        body: { lines },
+      });
+      setReceivingQuantities((old) => {
+        const next = { ...old };
+        order.lines.forEach((line) => delete next[line.id]);
+        return next;
+      });
+      await loadPurchasing();
+      setStockLocationId(order.location_id);
+      const balances = await api<StockBalance[]>("stock/balances?location_id=" + encodeURIComponent(order.location_id), { tenantId });
+      setStockBalances(balances);
+      setNotice("Delivery recorded against " + order.po_number + ". Stock balances have been updated.");
+    } catch (reason) { setError(errorText(reason)); }
+    finally { setBusy(false); }
+  }
+
   async function receiveStock() {
     if (!stockLocationId || !receiptProductId || !receiptQuantity.trim() || busy) return;
     setBusy(true); setError(""); setNotice("");
@@ -818,7 +946,7 @@ export default function Home() {
   </section></main>;
 
   const nav: { id: Section; label: string }[] = [
-    { id: "overview", label: "Overview" }, { id: "pos", label: "Till / checkout" }, { id: "catalogue", label: "Product catalogue" }, { id: "inventory", label: "Stocktaking" }, { id: "business", label: "Business & locations" },
+    { id: "overview", label: "Overview" }, { id: "pos", label: "Till / checkout" }, { id: "catalogue", label: "Product catalogue" }, { id: "inventory", label: "Stocktaking" }, { id: "purchasing", label: "Suppliers & purchasing" }, { id: "business", label: "Business & locations" },
     { id: "staff", label: "Staff" }, { id: "roles", label: "Roles & permissions" },
   ];
 
@@ -961,6 +1089,76 @@ export default function Home() {
               </div>
             )}
             {!products.length && <p className="muted">No active products yet. Add your first product using the form.</p>}
+          </section>
+        </div>}
+
+
+        {section === "purchasing" && <div className="columns">
+          <section className="panel">
+            <div className="pos-heading"><div><p className="eyebrow">SUPPLIER DIRECTORY</p><h3>Suppliers</h3></div><button className="quiet" type="button" onClick={() => void loadPurchasing()} disabled={busy}>Refresh</button></div>
+            <form className="stack" onSubmit={createSupplier}>
+              <Input label="Supplier / company name" value={supplierForm.name} onChange={(value) => setSupplierForm((old) => ({ ...old, name: value }))} required />
+              <Input label="Contact name" value={supplierForm.contact_name} onChange={(value) => setSupplierForm((old) => ({ ...old, contact_name: value }))} />
+              <Input label="Email" type="email" value={supplierForm.email} onChange={(value) => setSupplierForm((old) => ({ ...old, email: value }))} />
+              <Input label="Telephone" value={supplierForm.phone} onChange={(value) => setSupplierForm((old) => ({ ...old, phone: value }))} />
+              <Input label="Website" value={supplierForm.website} onChange={(value) => setSupplierForm((old) => ({ ...old, website: value }))} />
+              <label className="field"><span>Notes</span><textarea rows={2} maxLength={2000} value={supplierForm.notes} onChange={(event) => setSupplierForm((old) => ({ ...old, notes: event.target.value }))} /></label>
+              <button className="primary" disabled={busy || !supplierForm.name.trim()}>{busy ? "Saving…" : "Add supplier"}</button>
+            </form>
+            <div className="divider"><h4>Saved suppliers</h4>
+              {suppliers.map((supplier) => <div className="list-row" key={supplier.id}>
+                <div><b>{supplier.name}</b><small>{[supplier.contact_name, supplier.email, supplier.phone].filter(Boolean).join(" · ") || "No contact details"} · {supplier.is_active ? "Active" : "Inactive"}</small></div>
+              </div>)}
+              {!suppliers.length && <p className="muted">No suppliers yet. Add a supplier to start creating purchase orders.</p>}
+            </div>
+          </section>
+          <section className="panel">
+            <p className="eyebrow">PURCHASE ORDER</p><h3>Create a draft order</h3>
+            <p className="muted">Choose the supplier, delivery location and product. Orders do not affect stock until goods are received.</p>
+            <form className="stack" onSubmit={createPurchaseOrder}>
+              <label className="field"><span>Supplier</span><select value={purchaseForm.supplier_id} onChange={(event) => setPurchaseForm((old) => ({ ...old, supplier_id: event.target.value }))} required>
+                <option value="">Choose supplier</option>{suppliers.filter((supplier) => supplier.is_active).map((supplier) => <option key={supplier.id} value={supplier.id}>{supplier.name}</option>)}
+              </select></label>
+              <label className="field"><span>Delivery location</span><select value={purchaseForm.location_id} onChange={(event) => setPurchaseForm((old) => ({ ...old, location_id: event.target.value }))} required>
+                <option value="">Choose location</option>{locations.filter((location) => location.is_active).map((location) => <option key={location.id} value={location.id}>{location.name}</option>)}
+              </select></label>
+              <div className="stack">
+                <div className="pos-heading"><b>Order lines</b><button className="quiet" type="button" onClick={() => setPurchaseLines((old) => [...old, { product_id: "", quantity: "1", unit_cost: "0.00" }])} disabled={busy || purchaseLines.length >= 500}>Add product</button></div>
+                {purchaseLines.map((line, index) => <div className="stack divider" key={index}>
+                  <label className="field"><span>Product {index + 1}</span><select value={line.product_id} onChange={(event) => setPurchaseLines((old) => old.map((item, i) => i === index ? { ...item, product_id: event.target.value } : item))} required>
+                    <option value="">Choose product</option>{products.filter((product) => product.is_active && (!purchaseLines.some((item, i) => i !== index && item.product_id === product.id))).map((product) => <option key={product.id} value={product.id}>{product.name}{product.sku ? " · " + product.sku : ""}</option>)}
+                  </select></label>
+                  <Input label="Quantity ordered" type="number" min={0.001} step="0.001" value={line.quantity} onChange={(value) => setPurchaseLines((old) => old.map((item, i) => i === index ? { ...item, quantity: value } : item))} required />
+                  <Input label={"Unit cost (" + (selectedBusiness?.currency_code ?? "GBP") + ")"} type="number" min={0} step="0.01" value={line.unit_cost} onChange={(value) => setPurchaseLines((old) => old.map((item, i) => i === index ? { ...item, unit_cost: value } : item))} required />
+                  {purchaseLines.length > 1 && <button className="quiet danger" type="button" onClick={() => setPurchaseLines((old) => old.filter((_, i) => i !== index))}>Remove line</button>}
+                </div>)}
+              </div>
+              <Input label="Expected delivery date" type="date" value={purchaseForm.expected_delivery_date} onChange={(value) => setPurchaseForm((old) => ({ ...old, expected_delivery_date: value }))} />
+              <label className="field"><span>Order notes</span><textarea rows={2} maxLength={2000} value={purchaseForm.notes} onChange={(event) => setPurchaseForm((old) => ({ ...old, notes: event.target.value }))} /></label>
+              <button className="primary" disabled={busy || !suppliers.some((supplier) => supplier.id === purchaseForm.supplier_id && supplier.is_active) || !locations.some((location) => location.id === purchaseForm.location_id && location.is_active) || !purchaseLines.length || purchaseLines.some((line) => !products.some((product) => product.id === line.product_id && product.is_active)) || new Set(purchaseLines.map((line) => line.product_id)).size !== purchaseLines.length}>Create draft purchase order</button>
+            </form>
+          </section>
+          <section className="panel" style={{ gridColumn: "1 / -1" }}>
+            <div className="pos-heading"><div><p className="eyebrow">PURCHASING WORKFLOW</p><h3>Purchase orders</h3></div><span className="tag">{purchaseOrders.length} shown</span></div>
+            {!purchaseOrders.length && <p className="muted">No purchase orders yet. Create a draft order above.</p>}
+            <div className="stack">
+              {purchaseOrders.map((order) => <article className="role" key={order.id}>
+                <div className="pos-heading"><div><b>{order.po_number}</b><small>{order.supplier_name} · {locations.find((location) => location.id === order.location_id)?.name ?? "Delivery location"} · {order.expected_delivery_date ? "Due " + new Date(order.expected_delivery_date + "T00:00:00").toLocaleDateString("en-GB") : "No due date"}</small></div><span className="tag">{order.status.replaceAll("_", " ")}</span></div>
+                <div className="stack">
+                  {order.lines.map((line) => {
+                    const remaining = Math.max(0, Number(line.ordered_quantity) - Number(line.received_quantity));
+                    return <div className="list-row" key={line.id}>
+                      <div><b>{line.product_name}</b><small>Ordered {line.ordered_quantity} · Received {line.received_quantity} · Remaining {remaining} · Unit cost {formatMoney(line.unit_cost_minor, order.currency_code)}</small></div>
+                      {["ordered", "partially_received"].includes(order.status) && <label className="field"><span>Receive now</span><input type="number" min={0} max={remaining} step="0.001" value={receivingQuantities[line.id] ?? ""} onChange={(event) => setReceivingQuantities((old) => ({ ...old, [line.id]: event.target.value }))} placeholder="0" /></label>}
+                    </div>;
+                  })}
+                </div>
+                <div className="pos-actions">
+                  {order.status === "draft" && <button className="secondary" type="button" onClick={() => void issuePurchaseOrder(order)} disabled={busy}>Issue order</button>}
+                  {["ordered", "partially_received"].includes(order.status) && <button className="primary" type="button" onClick={() => void receivePurchaseOrder(order)} disabled={busy || !order.lines.some((line) => Number(receivingQuantities[line.id] ?? 0) > 0)}>Record delivery</button>}
+                </div>
+              </article>)}
+            </div>
           </section>
         </div>}
 
