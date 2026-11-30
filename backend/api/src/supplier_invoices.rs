@@ -184,7 +184,9 @@ pub async fn create_invoice(
     if input.invoice_number.trim().is_empty()
         || input.invoice_number.trim().len() > 120
         || input.notes.as_ref().is_some_and(|v| v.len() > 2000)
-        || input.supplier_stated_gross_minor.is_some_and(|amount| amount < 0)
+        || input
+            .supplier_stated_gross_minor
+            .is_some_and(|amount| amount < 0)
         || input.lines.is_empty()
         || input.lines.len() > 300
         || input
