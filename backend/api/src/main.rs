@@ -10,6 +10,7 @@ mod sales;
 mod stock;
 pub(crate) mod sumup;
 mod suppliers;
+mod supplier_invoices;
 
 use axum::{
     extract::{DefaultBodyLimit, Extension, State},
@@ -453,6 +454,19 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                     },
                     auth::require_permission,
                 ))
+                .route_layer(from_fn_with_state(auth_state.clone(), auth::require_tenant)),
+        )
+        .route(
+            "/api/v1/supplier-invoices",
+            get(supplier_invoices::list_invoices)
+                .route_layer(from_fn_with_state(auth::PermissionState { auth: auth_state.clone(), permission_key: "suppliers.read" }, auth::require_permission))
+                .merge(post(supplier_invoices::create_invoice).route_layer(from_fn_with_state(auth::PermissionState { auth: auth_state.clone(), permission_key: "suppliers.manage" }, auth::require_permission)))
+                .route_layer(from_fn_with_state(auth_state.clone(), auth::require_tenant)),
+        )
+        .route(
+            "/api/v1/supplier-invoices/{invoice_id}",
+            get(supplier_invoices::get_invoice)
+                .route_layer(from_fn_with_state(auth::PermissionState { auth: auth_state.clone(), permission_key: "suppliers.read" }, auth::require_permission))
                 .route_layer(from_fn_with_state(auth_state.clone(), auth::require_tenant)),
         )
         .route(
