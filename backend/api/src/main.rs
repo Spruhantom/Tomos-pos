@@ -9,6 +9,7 @@ mod inventory;
 mod sales;
 mod stock;
 pub(crate) mod sumup;
+mod suppliers;
 
 use axum::{
     extract::{DefaultBodyLimit, Extension, State},
@@ -371,6 +372,84 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                     auth::PermissionState {
                         auth: auth_state.clone(),
                         permission_key: "catalogue.manage",
+                    },
+                    auth::require_permission,
+                ))
+                .route_layer(from_fn_with_state(auth_state.clone(), auth::require_tenant)),
+        )
+        .route(
+            "/api/v1/suppliers",
+            get(suppliers::list_suppliers)
+                .route_layer(from_fn_with_state(
+                    auth::PermissionState {
+                        auth: auth_state.clone(),
+                        permission_key: "suppliers.read",
+                    },
+                    auth::require_permission,
+                ))
+                .merge(
+                    post(suppliers::create_supplier).route_layer(from_fn_with_state(
+                        auth::PermissionState {
+                            auth: auth_state.clone(),
+                            permission_key: "suppliers.manage",
+                        },
+                        auth::require_permission,
+                    )),
+                )
+                .route_layer(from_fn_with_state(auth_state.clone(), auth::require_tenant)),
+        )
+        .route(
+            "/api/v1/purchase-orders",
+            get(suppliers::list_purchase_orders)
+                .route_layer(from_fn_with_state(
+                    auth::PermissionState {
+                        auth: auth_state.clone(),
+                        permission_key: "suppliers.read",
+                    },
+                    auth::require_permission,
+                ))
+                .merge(
+                    post(suppliers::create_purchase_order).route_layer(from_fn_with_state(
+                        auth::PermissionState {
+                            auth: auth_state.clone(),
+                            permission_key: "suppliers.manage",
+                        },
+                        auth::require_permission,
+                    )),
+                )
+                .route_layer(from_fn_with_state(auth_state.clone(), auth::require_tenant)),
+        )
+        .route(
+            "/api/v1/purchase-orders/{purchase_order_id}",
+            get(suppliers::get_purchase_order)
+                .route_layer(from_fn_with_state(
+                    auth::PermissionState {
+                        auth: auth_state.clone(),
+                        permission_key: "suppliers.read",
+                    },
+                    auth::require_permission,
+                ))
+                .route_layer(from_fn_with_state(auth_state.clone(), auth::require_tenant)),
+        )
+        .route(
+            "/api/v1/purchase-orders/{purchase_order_id}/issue",
+            post(suppliers::issue_purchase_order)
+                .route_layer(from_fn_with_state(
+                    auth::PermissionState {
+                        auth: auth_state.clone(),
+                        permission_key: "suppliers.manage",
+                    },
+                    auth::require_permission,
+                ))
+                .route_layer(from_fn_with_state(auth_state.clone(), auth::require_tenant)),
+        )
+        .route(
+            "/api/v1/purchase-orders/{purchase_order_id}/receipts",
+            post(suppliers::receive_purchase_order)
+                .route_layer(from_fn_with_state(
+                    auth::PermissionState {
+                        auth: auth_state.clone(),
+                        permission_key: "suppliers.manage",
                     },
                     auth::require_permission,
                 ))

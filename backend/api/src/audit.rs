@@ -28,6 +28,10 @@ pub enum AuditEventType {
     StockCountCompleted,
     StockMovementRecorded,
     StockTransferred,
+    SupplierCreated,
+    PurchaseOrderCreated,
+    PurchaseOrderIssued,
+    PurchaseOrderReceived,
 }
 
 impl AuditEventType {
@@ -55,6 +59,10 @@ impl AuditEventType {
             Self::StockCountCompleted => "inventory.stock_count_completed",
             Self::StockMovementRecorded => "inventory.stock_movement_recorded",
             Self::StockTransferred => "inventory.stock_transferred",
+            Self::SupplierCreated => "suppliers.created",
+            Self::PurchaseOrderCreated => "purchasing.purchase_order_created",
+            Self::PurchaseOrderIssued => "purchasing.purchase_order_issued",
+            Self::PurchaseOrderReceived => "purchasing.purchase_order_received",
         }
     }
 }
@@ -72,6 +80,8 @@ pub enum AuditEntityType {
     Product,
     StockCount,
     StockMovement,
+    Supplier,
+    PurchaseOrder,
 }
 
 impl AuditEntityType {
@@ -87,6 +97,8 @@ impl AuditEntityType {
             Self::Product => "product",
             Self::StockCount => "stock_count",
             Self::StockMovement => "stock_movement",
+            Self::Supplier => "supplier",
+            Self::PurchaseOrder => "purchase_order",
         }
     }
 }
@@ -181,5 +193,23 @@ mod tests {
             "inventory.stock_transferred"
         );
         assert_eq!(AuditEntityType::StockMovement.as_str(), "stock_movement");
+        assert_eq!(
+            AuditEventType::SupplierCreated.as_str(),
+            "suppliers.created"
+        );
+        assert_eq!(
+            AuditEventType::PurchaseOrderCreated.as_str(),
+            "purchasing.purchase_order_created"
+        );
+        assert_eq!(
+            AuditEventType::PurchaseOrderIssued.as_str(),
+            "purchasing.purchase_order_issued"
+        );
+        assert_eq!(
+            AuditEventType::PurchaseOrderReceived.as_str(),
+            "purchasing.purchase_order_received"
+        );
+        assert_eq!(AuditEntityType::Supplier.as_str(), "supplier");
+        assert_eq!(AuditEntityType::PurchaseOrder.as_str(), "purchase_order");
     }
 }

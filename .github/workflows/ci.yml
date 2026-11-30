@@ -4,7 +4,7 @@ on:
   push:
     branches: [main, develop]
   pull_request:
-    branches: [main, develop, "feature/business-settings-api"]
+    branches: [main, develop, "feature/business-settings-api", "feature/suppliers-purchase-orders"]
     types: [opened, synchronize, reopened]
   workflow_dispatch:
 
