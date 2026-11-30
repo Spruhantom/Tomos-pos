@@ -69,6 +69,7 @@ The API exposes `GET /health/live`, database-backed `GET /health/ready`, and ini
 - [Security and data principles](docs/security/requirements.md)
 - [Authentication API](docs/api/authentication.md)
 - [Sales API](docs/api/sales.md)
+- [Suppliers and purchasing API](docs/api/purchasing.md)
 - [SumUp integration guide](docs/integrations/sumup.md)
 - [Database and tenant model](docs/database/tenant-model.md)
 
