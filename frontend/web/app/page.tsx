@@ -21,6 +21,8 @@ type Supplier = { id: string; name: string; contact_name: string | null; email: 
 type PurchaseOrderLine = { id: string; product_id: string; product_name: string; ordered_quantity: string; received_quantity: string; unit_cost_minor: number };
 type PurchaseOrder = { id: string; po_number: string; supplier_id: string; supplier_name: string; location_id: string; status: string; currency_code: string; expected_delivery_date: string | null; notes: string | null; lines: PurchaseOrderLine[] };
 type SupplierInvoice = { id: string; supplier_id: string; supplier_name: string; purchase_order_id: string | null; invoice_number: string; invoice_date: string; due_date: string | null; currency_code: string; status: string; net_total_minor: number; tax_total_minor: number; gross_total_minor: number; notes: string | null };
+type SupplierInvoiceLine = { id: string; product_id: string; product_name: string; quantity_milli: number; unit_cost_minor: number; tax_rate_bps: number; net_amount_minor: number; tax_amount_minor: number; gross_amount_minor: number; unit_cost_variance_minor: number | null; matched: boolean };
+type SupplierInvoiceDetail = SupplierInvoice & { lines: SupplierInvoiceLine[] };
 
 type BasketLine = { product: Product; quantity: number };
 type CashReceipt = { sale_id: string; payment_id: string; amount_minor: number; tendered_minor: number; change_minor: number; currency: string; status: string };
@@ -78,6 +80,7 @@ export default function Home() {
   const [purchaseLines, setPurchaseLines] = useState<Array<{ product_id: string; quantity: string; unit_cost: string }>>([{ product_id: "", quantity: "1", unit_cost: "0.00" }]);
   const [receivingQuantities, setReceivingQuantities] = useState<Record<string, string>>({});
   const [supplierInvoices, setSupplierInvoices] = useState<SupplierInvoice[]>([]);
+  const [selectedInvoice, setSelectedInvoice] = useState<SupplierInvoiceDetail | null>(null);
   const [invoiceForm, setInvoiceForm] = useState({ supplier_id: "", purchase_order_id: "", invoice_number: "", invoice_date: "", due_date: "", notes: "" });
   const [invoiceLines, setInvoiceLines] = useState<Array<{ product_id: string; quantity: string; unit_cost: string; tax_rate: string; match_purchase_order: boolean }>>([{ product_id: "", quantity: "1", unit_cost: "0.00", tax_rate: "20", match_purchase_order: false }]);
 
@@ -235,6 +238,14 @@ export default function Home() {
       }));
     } catch (reason) { setError(errorText(reason)); }
   }, [tenantId, locations]);
+
+  async function viewSupplierInvoice(invoiceId: string) {
+    setBusy(true); setError("");
+    try {
+      setSelectedInvoice(await api<SupplierInvoiceDetail>("supplier-invoices/" + invoiceId, { tenantId }));
+    } catch (reason) { setError(errorText(reason)); }
+    finally { setBusy(false); }
+  }
 
   const loadSupplierInvoices = useCallback(async () => {
     if (!tenantId) return;
@@ -1265,8 +1276,16 @@ export default function Home() {
                 <div className="pos-heading"><div><b>{invoice.invoice_number}</b><small>{invoice.supplier_name} · {new Date(invoice.invoice_date + "T00:00:00").toLocaleDateString("en-GB")}{invoice.due_date ? " · Due " + new Date(invoice.due_date + "T00:00:00").toLocaleDateString("en-GB") : ""}</small></div><span className="tag">{invoice.status.replaceAll("_", " ")}</span></div>
                 <div className="pos-heading"><b>{formatMoney(invoice.gross_total_minor, invoice.currency_code)}</b><small>Net {formatMoney(invoice.net_total_minor, invoice.currency_code)} · VAT {formatMoney(invoice.tax_total_minor, invoice.currency_code)}</small></div>
                 {invoice.purchase_order_id && <small>Purchase order: {purchaseOrders.find((order) => order.id === invoice.purchase_order_id)?.po_number ?? "Linked purchase order"}</small>}
+                <div className="pos-actions"><button className="quiet" type="button" onClick={() => void viewSupplierInvoice(invoice.id)} disabled={busy}>View matching details</button></div>
               </article>)}
             </div>
+            {selectedInvoice && <div className="divider">
+              <div className="pos-heading"><div><p className="eyebrow">RECONCILIATION DETAILS</p><h4>{selectedInvoice.invoice_number}</h4></div><button className="quiet" type="button" onClick={() => setSelectedInvoice(null)}>Close</button></div>
+              {selectedInvoice.lines.map((line) => <div className="list-row" key={line.id}>
+                <div><b>{line.product_name}</b><small>Qty {line.quantity_milli / 1000} · Unit cost {formatMoney(line.unit_cost_minor, selectedInvoice.currency_code)} · {line.matched ? "Matched to received goods" : "Not matched to a purchase order"}</small></div>
+                <div><b>{line.unit_cost_variance_minor === null ? "—" : formatMoney(line.unit_cost_variance_minor, selectedInvoice.currency_code)}</b><small>{line.unit_cost_variance_minor === null ? "No PO price comparison" : line.unit_cost_variance_minor > 0 ? "Above PO unit cost" : line.unit_cost_variance_minor < 0 ? "Below PO unit cost" : "Matches PO unit cost"}</small></div>
+              </div>)}
+            </div>}
           </section>
         </div>}
 \n        {section === "inventory" && <div className="columns">
