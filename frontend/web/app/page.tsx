@@ -1259,10 +1259,30 @@ export default function Home() {
                     <Input label="Quantity invoiced" type="number" min={0.001} step="0.001" value={line.quantity} onChange={(value) => setInvoiceLines((old) => old.map((item, i) => i === index ? { ...item, quantity: value } : item))} required />
                     <Input label={"Unit cost (" + (selectedBusiness?.currency_code ?? "GBP") + ")"} type="number" min={0} step="0.01" value={line.unit_cost} onChange={(value) => setInvoiceLines((old) => old.map((item, i) => i === index ? { ...item, unit_cost: value } : item))} required />
                     <Input label="VAT rate (%)" type="number" min={0} max={100} step="0.01" value={line.tax_rate} onChange={(value) => setInvoiceLines((old) => old.map((item, i) => i === index ? { ...item, tax_rate: value } : item))} required />
-                    {invoiceForm.purchase_order_id && poLine && <label className="check"><input type="checkbox" checked={line.match_purchase_order} onChange={(event) => setInvoiceLines((old) => old.map((item, i) => i === index ? { ...item, match_purchase_order: event.target.checked } : item))} /><span><b>Match to received purchase order</b><small>Received quantity: {available} · PO unit cost: {formatMoney(poLine.unit_cost_minor, po?.currency_code)}</small></span></label>}
+                    {invoiceForm.purchase_order_id && poLine && <label className="check"><input type="checkbox" checked={line.match_purchase_order} onChange={(event) => setInvoiceLines((old) => old.map((item, i) => i === index ? { ...item, match_purchase_order: event.target.checked } : item))} /><span><b>Match to received purchase order</b><small>Received total: {available} · PO unit cost: {formatMoney(poLine.unit_cost_minor, po?.currency_code)} · Server checks remaining uninvoiced quantity</small></span></label>}
                     {invoiceLines.length > 1 && <button className="quiet danger" type="button" onClick={() => setInvoiceLines((old) => old.filter((_, i) => i !== index))}>Remove line</button>}
                   </div>;
                 })}
+              </div>
+              <div className="divider">
+                <p className="eyebrow">CALCULATED INVOICE TOTAL</p>
+                {(() => {
+                  const totals = invoiceLines.reduce((result, line) => {
+                    const quantity = Number(line.quantity);
+                    const unitCost = Number(line.unit_cost);
+                    const vatRate = Number(line.tax_rate);
+                    if (!Number.isFinite(quantity) || quantity <= 0 || !Number.isFinite(unitCost) || unitCost < 0 || !Number.isFinite(vatRate) || vatRate < 0 || vatRate > 100) return result;
+                    const net = Math.round(quantity * Math.round(unitCost * 100));
+                    const tax = Math.round(net * vatRate / 100);
+                    return { net: result.net + net, tax: result.tax + tax };
+                  }, { net: 0, tax: 0 });
+                  return <div className="stack">
+                    <div className="pos-heading"><span>Net</span><b>{formatMoney(totals.net, selectedBusiness?.currency_code ?? "GBP")}</b></div>
+                    <div className="pos-heading"><span>VAT</span><b>{formatMoney(totals.tax, selectedBusiness?.currency_code ?? "GBP")}</b></div>
+                    <div className="pos-heading"><b>Total</b><b>{formatMoney(totals.net + totals.tax, selectedBusiness?.currency_code ?? "GBP")}</b></div>
+                  </div>;
+                })()}
+                <small className="muted">Totals are calculated from the entered line quantities, unit costs and VAT rates. The API recalculates and stores the authoritative amounts.</small>
               </div>
               <label className="field"><span>Notes</span><textarea rows={2} maxLength={2000} value={invoiceForm.notes} onChange={(event) => setInvoiceForm((old) => ({ ...old, notes: event.target.value }))} /></label>
               <button className="primary" disabled={busy || !suppliers.some((supplier) => supplier.id === invoiceForm.supplier_id && supplier.is_active) || !invoiceForm.invoice_number.trim() || !invoiceForm.invoice_date || !invoiceLines.length || invoiceLines.some((line) => !products.some((product) => product.id === line.product_id && product.is_active))}>Record supplier invoice</button>
