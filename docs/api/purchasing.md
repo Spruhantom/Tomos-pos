@@ -93,3 +93,16 @@ Each accepted line updates its received quantity and creates a `received` moveme
 - Purchase-order receiving writes to the existing append-only stock ledger; it never edits stock balances directly.
 - All supplier and purchasing mutations write server-defined audit events in the same transaction.
 - The current release adds API and database foundations. A dedicated purchasing screen, editing/cancellation workflows, supplier statement matching and supplier invoice reconciliation remain follow-up work.
+
+
+## Web application
+
+Open **Suppliers & purchasing** in the TomOS POS workspace.
+
+1. Add a supplier with its company name and optional contact details.
+2. Create a draft purchase order by selecting a supplier, delivery location, product, quantity, unit cost and expected delivery date.
+3. Review the generated PO reference and issue the order when it is ready to send.
+4. When a delivery arrives, enter the quantity received against each outstanding line and record the delivery.
+5. Partial receipts leave the order open as `partially_received`; the order closes as `received` when every line is complete. The destination location's stock balance is refreshed after receiving.
+
+The first web form creates one product line per purchase order. The API supports multiple lines, so multi-line order entry can be added without a database change.
