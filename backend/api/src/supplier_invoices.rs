@@ -28,6 +28,7 @@ pub struct CreateInvoiceInput {
     pub invoice_date: String,
     pub due_date: Option<String>,
     pub currency_code: Option<String>,
+    pub supplier_stated_gross_minor: Option<i64>,
     pub notes: Option<String>,
     pub lines: Vec<InvoiceLineInput>,
 }
@@ -46,6 +47,7 @@ pub struct SupplierInvoice {
     pub net_total_minor: i64,
     pub tax_total_minor: i64,
     pub gross_total_minor: i64,
+    pub supplier_stated_gross_minor: Option<i64>,
     pub notes: Option<String>,
 }
 
@@ -109,7 +111,7 @@ async fn load_invoice(
     id: uuid::Uuid,
 ) -> Result<InvoiceDetail, StatusCode> {
     let invoice = sqlx::query_as::<_, SupplierInvoice>(
-        "SELECT i.id,i.supplier_id,s.name AS supplier_name,i.purchase_order_id,i.invoice_number,i.invoice_date,i.due_date,i.currency_code::text AS currency_code,i.status,i.net_total_minor,i.tax_total_minor,i.gross_total_minor,i.notes FROM pos_supplier_invoices i JOIN pos_suppliers s ON s.tenant_id=i.tenant_id AND s.id=i.supplier_id WHERE i.tenant_id=$1 AND i.id=$2",
+        "SELECT i.id,i.supplier_id,s.name AS supplier_name,i.purchase_order_id,i.invoice_number,i.invoice_date,i.due_date,i.currency_code::text AS currency_code,i.status,i.net_total_minor,i.tax_total_minor,i.gross_total_minor,i.supplier_stated_gross_minor,i.notes FROM pos_supplier_invoices i JOIN pos_suppliers s ON s.tenant_id=i.tenant_id AND s.id=i.supplier_id WHERE i.tenant_id=$1 AND i.id=$2",
     )
     .bind(tenant)
     .bind(id)
@@ -182,6 +184,7 @@ pub async fn create_invoice(
     if input.invoice_number.trim().is_empty()
         || input.invoice_number.trim().len() > 120
         || input.notes.as_ref().is_some_and(|v| v.len() > 2000)
+        || input.supplier_stated_gross_minor.is_some_and(|amount| amount < 0)
         || input.lines.is_empty()
         || input.lines.len() > 300
         || input
@@ -357,7 +360,7 @@ pub async fn create_invoice(
     };
     let invoice_id = uuid::Uuid::new_v4();
     sqlx::query(
-        "INSERT INTO pos_supplier_invoices(id,tenant_id,supplier_id,purchase_order_id,invoice_number,invoice_date,due_date,currency_code,status,net_total_minor,tax_total_minor,gross_total_minor,notes,created_by) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)",
+        "INSERT INTO pos_supplier_invoices(id,tenant_id,supplier_id,purchase_order_id,invoice_number,invoice_date,due_date,currency_code,status,net_total_minor,tax_total_minor,gross_total_minor,supplier_stated_gross_minor,notes,created_by) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)",
     )
     .bind(invoice_id)
     .bind(ctx.tenant_id)
@@ -371,6 +374,7 @@ pub async fn create_invoice(
     .bind(net_total)
     .bind(tax_total)
     .bind(gross_total)
+    .bind(input.supplier_stated_gross_minor)
     .bind(input.notes)
     .bind(ctx.user_id)
     .execute(&mut *tx)
@@ -421,7 +425,8 @@ pub async fn create_invoice(
             "supplier_id": supplier,
             "purchase_order_id": po_id,
             "status": status,
-            "gross_total_minor": gross_total
+            "gross_total_minor": gross_total,
+            "supplier_stated_gross_minor": input.supplier_stated_gross_minor
         }),
     )
     .await
