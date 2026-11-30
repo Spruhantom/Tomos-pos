@@ -146,7 +146,7 @@ pub async fn list_invoices(
         .await
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
     let rows = sqlx::query_as::<_, SupplierInvoice>(
-        "SELECT i.id,i.supplier_id,s.name AS supplier_name,i.purchase_order_id,i.invoice_number,i.invoice_date,i.due_date,i.currency_code::text AS currency_code,i.status,i.net_total_minor,i.tax_total_minor,i.gross_total_minor,i.notes FROM pos_supplier_invoices i JOIN pos_suppliers s ON s.tenant_id=i.tenant_id AND s.id=i.supplier_id WHERE i.tenant_id=$1 ORDER BY i.invoice_date DESC,i.created_at DESC LIMIT 300",
+        "SELECT i.id,i.supplier_id,s.name AS supplier_name,i.purchase_order_id,i.invoice_number,i.invoice_date,i.due_date,i.currency_code::text AS currency_code,i.status,i.net_total_minor,i.tax_total_minor,i.gross_total_minor,i.supplier_stated_gross_minor,i.notes FROM pos_supplier_invoices i JOIN pos_suppliers s ON s.tenant_id=i.tenant_id AND s.id=i.supplier_id WHERE i.tenant_id=$1 ORDER BY i.invoice_date DESC,i.created_at DESC LIMIT 300",
     )
     .bind(ctx.tenant_id)
     .fetch_all(&mut *tx)
