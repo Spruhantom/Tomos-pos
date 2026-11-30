@@ -820,6 +820,10 @@ export default function Home() {
   async function createSupplierInvoice(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (busy || !invoiceForm.supplier_id || !invoiceForm.invoice_number.trim() || !invoiceForm.invoice_date) return;
+    if (invoiceForm.supplier_gross_total.trim() && (!Number.isFinite(Number(invoiceForm.supplier_gross_total)) || Number(invoiceForm.supplier_gross_total) < 0)) {
+      setError("Enter a valid supplier-stated gross total or leave it blank.");
+      return;
+    }
     const productIds = invoiceLines.map((line) => line.product_id);
     if (productIds.some((id) => !id) || new Set(productIds).size !== productIds.length) {
       setError("Choose a different product for each invoice line.");
