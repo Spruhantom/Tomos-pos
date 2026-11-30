@@ -193,10 +193,22 @@ mod tests {
             "inventory.stock_transferred"
         );
         assert_eq!(AuditEntityType::StockMovement.as_str(), "stock_movement");
-        assert_eq!(AuditEventType::SupplierCreated.as_str(), "suppliers.created");
-        assert_eq!(AuditEventType::PurchaseOrderCreated.as_str(), "purchasing.purchase_order_created");
-        assert_eq!(AuditEventType::PurchaseOrderIssued.as_str(), "purchasing.purchase_order_issued");
-        assert_eq!(AuditEventType::PurchaseOrderReceived.as_str(), "purchasing.purchase_order_received");
+        assert_eq!(
+            AuditEventType::SupplierCreated.as_str(),
+            "suppliers.created"
+        );
+        assert_eq!(
+            AuditEventType::PurchaseOrderCreated.as_str(),
+            "purchasing.purchase_order_created"
+        );
+        assert_eq!(
+            AuditEventType::PurchaseOrderIssued.as_str(),
+            "purchasing.purchase_order_issued"
+        );
+        assert_eq!(
+            AuditEventType::PurchaseOrderReceived.as_str(),
+            "purchasing.purchase_order_received"
+        );
         assert_eq!(AuditEntityType::Supplier.as_str(), "supplier");
         assert_eq!(AuditEntityType::PurchaseOrder.as_str(), "purchase_order");
     }
