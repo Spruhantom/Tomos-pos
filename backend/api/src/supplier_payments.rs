@@ -160,8 +160,20 @@ pub async fn record_payment(
     .bind(input.amount_minor)
     .bind(payment_date)
     .bind(&input.method)
-    .bind(input.reference.as_deref().map(str::trim).filter(|v| !v.is_empty()))
-    .bind(input.notes.as_deref().map(str::trim).filter(|v| !v.is_empty()))
+    .bind(
+        input
+            .reference
+            .as_deref()
+            .map(str::trim)
+            .filter(|v| !v.is_empty()),
+    )
+    .bind(
+        input
+            .notes
+            .as_deref()
+            .map(str::trim)
+            .filter(|v| !v.is_empty()),
+    )
     .bind(ctx.user_id)
     .execute(&mut *tx)
     .await
