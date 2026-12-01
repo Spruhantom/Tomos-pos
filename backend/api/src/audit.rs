@@ -32,6 +32,7 @@ pub enum AuditEventType {
     PurchaseOrderCreated,
     PurchaseOrderIssued,
     PurchaseOrderReceived,
+    SupplierInvoiceRecorded,
 }
 
 impl AuditEventType {
@@ -63,6 +64,7 @@ impl AuditEventType {
             Self::PurchaseOrderCreated => "purchasing.purchase_order_created",
             Self::PurchaseOrderIssued => "purchasing.purchase_order_issued",
             Self::PurchaseOrderReceived => "purchasing.purchase_order_received",
+            Self::SupplierInvoiceRecorded => "purchasing.supplier_invoice_recorded",
         }
     }
 }
@@ -82,6 +84,7 @@ pub enum AuditEntityType {
     StockMovement,
     Supplier,
     PurchaseOrder,
+    SupplierInvoice,
 }
 
 impl AuditEntityType {
@@ -99,6 +102,7 @@ impl AuditEntityType {
             Self::StockMovement => "stock_movement",
             Self::Supplier => "supplier",
             Self::PurchaseOrder => "purchase_order",
+            Self::SupplierInvoice => "supplier_invoice",
         }
     }
 }
@@ -211,5 +215,13 @@ mod tests {
         );
         assert_eq!(AuditEntityType::Supplier.as_str(), "supplier");
         assert_eq!(AuditEntityType::PurchaseOrder.as_str(), "purchase_order");
+        assert_eq!(
+            AuditEventType::SupplierInvoiceRecorded.as_str(),
+            "purchasing.supplier_invoice_recorded"
+        );
+        assert_eq!(
+            AuditEntityType::SupplierInvoice.as_str(),
+            "supplier_invoice"
+        );
     }
 }

@@ -92,7 +92,7 @@ Each accepted line updates its received quantity and creates a `received` moveme
 - Supplier, order and order-line tables have tenant RLS policies.
 - Purchase-order receiving writes to the existing append-only stock ledger; it never edits stock balances directly.
 - All supplier and purchasing mutations write server-defined audit events in the same transaction.
-- The current release adds API and database foundations. A dedicated purchasing screen, editing/cancellation workflows, supplier statement matching and supplier invoice reconciliation remain follow-up work.
+- Supplier invoice recording and purchase-order matching are available through the supplier invoice API and web workspace. Invoice editing, cancellation, supplier statement matching and payment recording remain future work.
 
 
 ## Web application
@@ -106,3 +106,30 @@ Open **Suppliers & purchasing** in the TomOS POS workspace.
 5. Partial receipts leave the order open as `partially_received`; the order closes as `received` when every line is complete. The destination location's stock balance is refreshed after receiving.
 
 The web form supports multiple product lines per purchase order and prevents selecting the same product twice.
+
+
+## Supplier invoices and purchase-order matching
+
+### `GET /api/v1/supplier-invoices`
+Returns the 300 most recent supplier invoices, including supplier, dates, currency, status and totals.
+
+### `POST /api/v1/supplier-invoices`
+Records an invoice with product, quantity, unit cost and VAT rate on each line. Amounts use integer minor currency units and quantities support three decimal places. Tax is calculated per line with integer half-up rounding. Optionally provide `supplier_stated_gross_minor` to compare the supplier's printed gross total with the total calculated from the entered lines.
+
+Provide `purchase_order_id` to associate the invoice with an order. Set `match_purchase_order` to true on a line to match it to that product on the order. Matching is allowed only for an order belonging to the same supplier and currency which has received goods. The API prevents invoicing more units than have actually been received, after subtracting quantities already invoiced against the order.
+
+Matched lines include `unit_cost_variance_minor`: invoice unit cost minus the purchase-order unit cost. A positive value means the supplier charged more. Variances are shown for review; they do not silently change the purchase order or stock. Invoice statuses are `recorded`, `partially_matched` and `matched`.
+
+### `GET /api/v1/supplier-invoices/{invoice_id}`
+Returns the invoice header, totals and line-level match and unit-cost variance details.
+
+Invoice recording never creates stock movements, marks an invoice paid or initiates a bank payment. Goods receipts remain the only purchasing workflow that adds stock.
+
+
+## Supplier invoice web workflow
+
+Open **Supplier invoices** in the POS workspace. Select an active supplier, enter the invoice number and dates, add product lines with quantities, unit costs and VAT rates, and optionally select a received purchase order. Tick the match option on each relevant line to reconcile it against received quantities. The workspace previews net, VAT and gross totals before submission.
+
+The invoice register shows recorded totals, matching status and (when entered) the difference between the supplier-stated gross total and the calculated line total. Open **View matching details** to review each matched line's unit-cost variance against the purchase order. A positive variance means the supplier's unit price is higher than the agreed purchase-order price. The server enforces remaining uninvoiced received quantities; the UI's displayed received quantity is informational only.
+
+Invoice recording is not payment approval or payment settlement. The current workflow does not record payment status or attach scanned invoice files.
