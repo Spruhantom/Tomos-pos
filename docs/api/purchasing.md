@@ -132,4 +132,24 @@ Open **Supplier invoices** in the POS workspace. Select an active supplier, ente
 
 The invoice register shows recorded totals, matching status and (when entered) the difference between the supplier-stated gross total and the calculated line total. Open **View matching details** to review each matched line's unit-cost variance against the purchase order. A positive variance means the supplier's unit price is higher than the agreed purchase-order price. The server enforces remaining uninvoiced received quantities; the UI's displayed received quantity is informational only.
 
-Invoice recording is not payment approval or payment settlement. The current workflow does not record payment status or attach scanned invoice files.
+Invoice recording is not payment approval or payment settlement. Supplier payments are recorded separately using the payment endpoints below. The current workflow does not initiate bank transfers or attach scanned invoice files.
+
+### `GET /api/v1/supplier-invoices/{invoice_id}/payments`
+Returns the invoice's recorded payment history in payment-date order. Each record includes amount in minor units, date, method, optional reference and notes.
+
+### `POST /api/v1/supplier-invoices/{invoice_id}/payments`
+Records a payment that has already been made. This endpoint does not contact a bank, card processor or payment provider.
+
+```json
+{
+  "amount_minor": 12500,
+  "payment_date": "2026-12-01",
+  "method": "bank_transfer",
+  "reference": "BANK-REF-1042",
+  "notes": "Part payment"
+}
+```
+
+Supported methods are `bank_transfer`, `cash`, `card`, `cheque` and `other`. Payment dates cannot be in the future. The invoice row is locked while the outstanding balance is calculated and the payment is inserted, preventing concurrent payments from exceeding the invoice total. An overpayment or payment against an already-paid invoice returns `409 Conflict`. The payment, invoice payment-status update and audit event commit in one transaction.
+
+Invoice list and detail responses include `payment_status` (`unpaid`, `partially_paid`, or `paid`), `paid_total_minor` and `outstanding_minor`. Payment history is immutable in this workflow; corrections and reversals are reserved for a dedicated reversal workflow.
