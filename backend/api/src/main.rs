@@ -10,6 +10,7 @@ mod sales;
 mod stock;
 pub(crate) mod sumup;
 mod supplier_invoices;
+mod supplier_payments;
 mod suppliers;
 
 use axum::{
@@ -487,6 +488,27 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                     },
                     auth::require_permission,
                 ))
+                .route_layer(from_fn_with_state(auth_state.clone(), auth::require_tenant)),
+        )
+        .route(
+            "/api/v1/supplier-invoices/{invoice_id}/payments",
+            get(supplier_payments::list_payments)
+                .route_layer(from_fn_with_state(
+                    auth::PermissionState {
+                        auth: auth_state.clone(),
+                        permission_key: "suppliers.read",
+                    },
+                    auth::require_permission,
+                ))
+                .merge(
+                    post(supplier_payments::record_payment).route_layer(from_fn_with_state(
+                        auth::PermissionState {
+                            auth: auth_state.clone(),
+                            permission_key: "suppliers.manage",
+                        },
+                        auth::require_permission,
+                    )),
+                )
                 .route_layer(from_fn_with_state(auth_state.clone(), auth::require_tenant)),
         )
         .route(

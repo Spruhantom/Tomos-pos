@@ -20,9 +20,10 @@ type StockBalance = { product_id: string; product_name: string; sku: string | nu
 type Supplier = { id: string; name: string; contact_name: string | null; email: string | null; phone: string | null; website: string | null; address: Record<string, unknown>; notes: string | null; is_active: boolean };
 type PurchaseOrderLine = { id: string; product_id: string; product_name: string; ordered_quantity: string; received_quantity: string; unit_cost_minor: number };
 type PurchaseOrder = { id: string; po_number: string; supplier_id: string; supplier_name: string; location_id: string; status: string; currency_code: string; expected_delivery_date: string | null; notes: string | null; lines: PurchaseOrderLine[] };
-type SupplierInvoice = { id: string; supplier_id: string; supplier_name: string; purchase_order_id: string | null; invoice_number: string; invoice_date: string; due_date: string | null; currency_code: string; status: string; net_total_minor: number; tax_total_minor: number; gross_total_minor: number; supplier_stated_gross_minor: number | null; notes: string | null };
+type SupplierInvoice = { id: string; supplier_id: string; supplier_name: string; purchase_order_id: string | null; invoice_number: string; invoice_date: string; due_date: string | null; currency_code: string; status: string; payment_status: string; paid_total_minor: number; outstanding_minor: number; net_total_minor: number; tax_total_minor: number; gross_total_minor: number; supplier_stated_gross_minor: number | null; notes: string | null };
 type SupplierInvoiceLine = { id: string; product_id: string; product_name: string; quantity_milli: number; unit_cost_minor: number; tax_rate_bps: number; net_amount_minor: number; tax_amount_minor: number; gross_amount_minor: number; unit_cost_variance_minor: number | null; matched: boolean };
 type SupplierInvoiceDetail = SupplierInvoice & { lines: SupplierInvoiceLine[] };
+type SupplierInvoicePayment = { id: string; invoice_id: string; amount_minor: number; payment_date: string; method: string; reference: string | null; notes: string | null };
 
 type BasketLine = { product: Product; quantity: number };
 type CashReceipt = { sale_id: string; payment_id: string; amount_minor: number; tendered_minor: number; change_minor: number; currency: string; status: string };
@@ -81,6 +82,8 @@ export default function Home() {
   const [receivingQuantities, setReceivingQuantities] = useState<Record<string, string>>({});
   const [supplierInvoices, setSupplierInvoices] = useState<SupplierInvoice[]>([]);
   const [selectedInvoice, setSelectedInvoice] = useState<SupplierInvoiceDetail | null>(null);
+  const [invoicePayments, setInvoicePayments] = useState<SupplierInvoicePayment[]>([]);
+  const [paymentForm, setPaymentForm] = useState({ amount: "", payment_date: new Date().toISOString().slice(0, 10), method: "bank_transfer", reference: "", notes: "" });
   const [invoiceForm, setInvoiceForm] = useState({ supplier_id: "", purchase_order_id: "", invoice_number: "", invoice_date: "", due_date: "", notes: "", supplier_gross_total: "" });
   const [invoiceLines, setInvoiceLines] = useState<Array<{ product_id: string; quantity: string; unit_cost: string; tax_rate: string; match_purchase_order: boolean }>>([{ product_id: "", quantity: "1", unit_cost: "0.00", tax_rate: "20", match_purchase_order: false }]);
 
@@ -242,7 +245,52 @@ export default function Home() {
   async function viewSupplierInvoice(invoiceId: string) {
     setBusy(true); setError("");
     try {
-      setSelectedInvoice(await api<SupplierInvoiceDetail>("supplier-invoices/" + invoiceId, { tenantId }));
+      const [detail, payments] = await Promise.all([
+        api<SupplierInvoiceDetail>("supplier-invoices/" + invoiceId, { tenantId }),
+        api<SupplierInvoicePayment[]>("supplier-invoices/" + invoiceId + "/payments", { tenantId }),
+      ]);
+      setSelectedInvoice(detail);
+      setInvoicePayments(payments);
+      setPaymentForm((old) => ({ ...old, amount: "", payment_date: new Date().toISOString().slice(0, 10), reference: "", notes: "" }));
+    } catch (reason) { setError(errorText(reason)); }
+    finally { setBusy(false); }
+  }
+
+  async function recordSupplierPayment(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!selectedInvoice || busy) return;
+    const amount = Number(paymentForm.amount);
+    if (!Number.isFinite(amount) || amount <= 0 || !Number.isSafeInteger(Math.round(amount * 100))) {
+      setError("Enter a valid payment amount.");
+      return;
+    }
+    const amountMinor = Math.round(amount * 100);
+    if (amountMinor > selectedInvoice.outstanding_minor) {
+      setError("The payment cannot exceed the outstanding invoice balance.");
+      return;
+    }
+    setBusy(true); setError(""); setNotice("");
+    try {
+      await api("supplier-invoices/" + selectedInvoice.id + "/payments", {
+        method: "POST", tenantId,
+        body: {
+          amount_minor: amountMinor,
+          payment_date: paymentForm.payment_date,
+          method: paymentForm.method,
+          reference: paymentForm.reference.trim() || undefined,
+          notes: paymentForm.notes.trim() || undefined,
+        },
+      });
+      const invoiceId = selectedInvoice.id;
+      await loadSupplierInvoices();
+      const [detail, payments] = await Promise.all([
+        api<SupplierInvoiceDetail>("supplier-invoices/" + invoiceId, { tenantId }),
+        api<SupplierInvoicePayment[]>("supplier-invoices/" + invoiceId + "/payments", { tenantId }),
+      ]);
+      setSelectedInvoice(detail);
+      setInvoicePayments(payments);
+      setPaymentForm((old) => ({ ...old, amount: "", reference: "", notes: "" }));
+      setNotice(detail.payment_status === "paid" ? "Invoice fully paid. Payment recorded in the audit trail." : "Supplier payment recorded. Outstanding balance updated.");
     } catch (reason) { setError(errorText(reason)); }
     finally { setBusy(false); }
   }
@@ -1301,6 +1349,7 @@ export default function Home() {
               {supplierInvoices.map((invoice) => <article className="role" key={invoice.id}>
                 <div className="pos-heading"><div><b>{invoice.invoice_number}</b><small>{invoice.supplier_name} · {new Date(invoice.invoice_date + "T00:00:00").toLocaleDateString("en-GB")}{invoice.due_date ? " · Due " + new Date(invoice.due_date + "T00:00:00").toLocaleDateString("en-GB") : ""}</small></div><span className="tag">{invoice.status.replaceAll("_", " ")}</span></div>
                 <div className="pos-heading"><b>{formatMoney(invoice.gross_total_minor, invoice.currency_code)}</b><small>Net {formatMoney(invoice.net_total_minor, invoice.currency_code)} · VAT {formatMoney(invoice.tax_total_minor, invoice.currency_code)}</small></div>
+                <small>Payment: {invoice.payment_status.replaceAll("_", " ")} · Paid {formatMoney(invoice.paid_total_minor, invoice.currency_code)} · Outstanding {formatMoney(invoice.outstanding_minor, invoice.currency_code)}</small>
                 {invoice.supplier_stated_gross_minor !== null && <small>Supplier stated: {formatMoney(invoice.supplier_stated_gross_minor, invoice.currency_code)} · Difference: {formatMoney(invoice.gross_total_minor - invoice.supplier_stated_gross_minor, invoice.currency_code)}{invoice.gross_total_minor === invoice.supplier_stated_gross_minor ? " · Totals agree" : " · Review discrepancy"}</small>}
                 {invoice.purchase_order_id && <small>Purchase order: {purchaseOrders.find((order) => order.id === invoice.purchase_order_id)?.po_number ?? "Linked purchase order"}</small>}
                 <div className="pos-actions"><button className="quiet" type="button" onClick={() => void viewSupplierInvoice(invoice.id)} disabled={busy}>View matching details</button></div>
@@ -1312,6 +1361,28 @@ export default function Home() {
                 <div><b>{line.product_name}</b><small>Qty {line.quantity_milli / 1000} · Unit cost {formatMoney(line.unit_cost_minor, selectedInvoice.currency_code)} · {line.matched ? "Matched to received goods" : "Not matched to a purchase order"}</small></div>
                 <div><b>{line.unit_cost_variance_minor === null ? "—" : formatMoney(line.unit_cost_variance_minor, selectedInvoice.currency_code)}</b><small>{line.unit_cost_variance_minor === null ? "No PO price comparison" : line.unit_cost_variance_minor > 0 ? "Above PO unit cost" : line.unit_cost_variance_minor < 0 ? "Below PO unit cost" : "Matches PO unit cost"}</small></div>
               </div>)}
+              <div className="divider">
+                <p className="eyebrow">PAYMENT HISTORY</p>
+                <div className="pos-heading"><span>Invoice total</span><b>{formatMoney(selectedInvoice.gross_total_minor, selectedInvoice.currency_code)}</b></div>
+                <div className="pos-heading"><span>Paid to date</span><b>{formatMoney(selectedInvoice.paid_total_minor, selectedInvoice.currency_code)}</b></div>
+                <div className="pos-heading"><span>Outstanding</span><b>{formatMoney(selectedInvoice.outstanding_minor, selectedInvoice.currency_code)}</b></div>
+                {invoicePayments.map((payment) => <div className="list-row" key={payment.id}>
+                  <div><b>{formatMoney(payment.amount_minor, selectedInvoice.currency_code)}</b><small>{new Date(payment.payment_date + "T00:00:00").toLocaleDateString("en-GB")} · {payment.method.replaceAll("_", " ")}{payment.reference ? " · " + payment.reference : ""}</small>{payment.notes && <small>{payment.notes}</small>}</div>
+                </div>)}
+                {!invoicePayments.length && <p className="muted">No payments recorded.</p>}
+              </div>
+              {selectedInvoice.outstanding_minor > 0 && <form className="stack divider" onSubmit={recordSupplierPayment}>
+                <p className="eyebrow">RECORD PAYMENT</p>
+                <p className="muted">This records a payment already made. It does not send money or connect to your bank.</p>
+                <Input label={"Amount (" + selectedInvoice.currency_code + ")"} type="number" min={0.01} step="0.01" value={paymentForm.amount} onChange={(value) => setPaymentForm((old) => ({ ...old, amount: value }))} required />
+                <Input label="Payment date" type="date" value={paymentForm.payment_date} onChange={(value) => setPaymentForm((old) => ({ ...old, payment_date: value }))} required />
+                <label className="field"><span>Payment method</span><select value={paymentForm.method} onChange={(event) => setPaymentForm((old) => ({ ...old, method: event.target.value }))}>
+                  <option value="bank_transfer">Bank transfer</option><option value="cash">Cash</option><option value="card">Card</option><option value="cheque">Cheque</option><option value="other">Other</option>
+                </select></label>
+                <Input label="Bank / payment reference (optional)" value={paymentForm.reference} onChange={(value) => setPaymentForm((old) => ({ ...old, reference: value }))} />
+                <label className="field"><span>Notes (optional)</span><textarea rows={2} maxLength={2000} value={paymentForm.notes} onChange={(event) => setPaymentForm((old) => ({ ...old, notes: event.target.value }))} /></label>
+                <button className="primary" disabled={busy || !paymentForm.amount.trim() || !paymentForm.payment_date}>Record payment</button>
+              </form>}
             </div>}
           </section>
         </div>}
