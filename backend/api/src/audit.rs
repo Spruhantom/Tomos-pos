@@ -225,6 +225,9 @@ mod tests {
             AuditEntityType::SupplierInvoice.as_str(),
             "supplier_invoice"
         );
-        assert_eq!(AuditEventType::SupplierPaymentRecorded.as_str(), "purchasing.supplier_payment_recorded");
+        assert_eq!(
+            AuditEventType::SupplierPaymentRecorded.as_str(),
+            "purchasing.supplier_payment_recorded"
+        );
     }
 }
