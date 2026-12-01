@@ -33,6 +33,7 @@ pub enum AuditEventType {
     PurchaseOrderIssued,
     PurchaseOrderReceived,
     SupplierInvoiceRecorded,
+    SupplierPaymentRecorded,
 }
 
 impl AuditEventType {
@@ -65,6 +66,7 @@ impl AuditEventType {
             Self::PurchaseOrderIssued => "purchasing.purchase_order_issued",
             Self::PurchaseOrderReceived => "purchasing.purchase_order_received",
             Self::SupplierInvoiceRecorded => "purchasing.supplier_invoice_recorded",
+            Self::SupplierPaymentRecorded => "purchasing.supplier_payment_recorded",
         }
     }
 }
@@ -223,5 +225,6 @@ mod tests {
             AuditEntityType::SupplierInvoice.as_str(),
             "supplier_invoice"
         );
+        assert_eq!(AuditEventType::SupplierPaymentRecorded.as_str(), "purchasing.supplier_payment_recorded");
     }
 }
